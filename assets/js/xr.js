@@ -17,8 +17,8 @@ const SNAP = Math.PI / 6;        // 30° per flick — the comfort standard
 const SPEED = 2.2;               // m/s, gentler than desktop walking
 const DEAD = 0.15;               // stick deadzone
 
-export function setupXR({ renderer, camera, scene, controls, world, onSelect, canEnter = () => true, zerogDisc = null, onTalk = null, arcade = null, mic = null }) {
-  if (!("xr" in navigator)) return { presenting: () => false, tick() {}, showButton() {} };
+export function setupXR({ renderer, camera, scene, controls, world, onSelect, canEnter = () => true, zerogDisc = null, onMicToggle = null, arcade = null, mic = null }) {
+  if (!("xr" in navigator)) return { presenting: () => false, tick() {}, showButton() {}, note() {}, tip() {}, clearHud() {}, scale: () => 1, micPrimed: () => false };
 
   renderer.xr.enabled = true;
 
@@ -49,6 +49,92 @@ export function setupXR({ renderer, camera, scene, controls, world, onSelect, ca
     const over = Math.abs(d) - HEAD_FREE;
     if (over > 0) bodyYaw += Math.sign(d) * over; // dragged, exactly enough
     else bodyYaw += d * Math.min(1, (dt || 0.016) * 0.6);   // and eases home
+  }
+
+  /* --- where your eyes are ------------------------------------------------
+     The headset reports your head's height above a floor it BELIEVES in, and
+     the room was taking that number as gospel. Three ordinary things make it
+     wrong, and all three look the same from inside — "my view is from my
+     legs", everyone else's knees at eye level:
+       · you are sitting down (a seated head is ~1.15 m up);
+       · the headset's floor is set wrong, or was never set;
+       · the browser gave us a space with no floor at all, where your head
+         starts at the origin — zero metres up.
+     So the rig is LIFTED until your eyes are at standing height. It is
+     measured once, from the tallest your head gets in the first second (you
+     might be mid-nod when the session opens), and after that it is a fixed
+     offset: ducking and leaning still work, because only the baseline moved.
+     A believable standing height is left exactly alone. Clicking BOTH sticks
+     together re-measures — for when you sit down or stand up mid-visit. --- */
+  const EYE = 1.62;                // the desktop camera's height — same room, same eyes
+  let lift = 0;                    // metres the rig is raised by
+  let calib = null;                // { t, hi, n } while measuring
+  let bothSticksPrev = false;
+  const solveLift = (h) => (h < 1.40 || h > 1.95) ? EYE - h : 0;
+  function trackHeight(dt, session) {
+    // camera.position is the head in the RIG's frame = the headset's own number
+    const h = camera.position.y;
+    if (calib && isFinite(h)) {
+      calib.hi = Math.max(calib.hi, h); calib.n++; calib.t += dt;
+      lift = solveLift(calib.hi);                    // provisional straight away, so there's no second spent at the wrong height
+      if (calib.t > 1.2 && calib.n > 12) {
+        if (Math.abs(lift) > 0.05) note("eye height set — click both sticks to redo");
+        calib = null;
+      }
+    }
+    let both = 0;
+    for (const src of session.inputSources) {
+      const gp = src.gamepad;
+      if (gp && gp.buttons[3] && gp.buttons[3].pressed) both++;
+    }
+    const held = both >= 2;
+    if (held && !bothSticksPrev) calib = { t: 0, hi: -Infinity, n: 0 };
+    bothSticksPrev = held;
+    rig.position.y = lift;
+  }
+
+  /* --- holding the frame rate ---------------------------------------------
+     A dropped frame on a monitor is a hiccup; in a headset it is the world
+     lurching against your inner ear. So the frame rate is the thing that is
+     held, and resolution is what gives. WebXR lets a page ask for each eye to
+     be drawn into a smaller corner of the same framebuffer
+     (`XRView.requestViewportScale`) and change its mind every frame — no
+     reallocation, no shader recompile, the compositor stretches it back.
+     This watches the real frame time and steps the scale down fast when
+     frames are being missed, and back up slowly when there is room.
+
+     Frame times in a headset are quantised to the display (13.9 ms or 27.8,
+     never 15), so "slightly over budget" shows up as an AVERAGE drifting
+     upward — that's what is measured. After any step down there is a long
+     hold before trying to climb again, or it would hunt up and down across
+     the edge forever. A browser without the call just keeps scale 1. --- */
+  let vScale = 1, vAvg = 0, vLast = 0, vEvalAt = 0, vGoodSince = 0, vHoldUntil = 0, vCan = null, vBudget = 1 / 72;
+  const V_MIN = 0.55;
+  function holdFrameRate() {
+    const now = performance.now();
+    const real = vLast ? (now - vLast) / 1000 : 0;
+    vLast = now;
+    const frame = renderer.xr.getFrame && renderer.xr.getFrame();
+    const ref = renderer.xr.getReferenceSpace && renderer.xr.getReferenceSpace();
+    if (!frame || !ref) return;
+    let pose = null;
+    try { pose = frame.getViewerPose(ref); } catch (e) {}
+    if (!pose || !pose.views || !pose.views.length) return;
+    if (vCan === null) vCan = typeof pose.views[0].requestViewportScale === "function";
+    if (!vCan) return;
+    if (real > 0 && real < 0.5) vAvg = vAvg ? vAvg + (real - vAvg) * 0.08 : real;
+    if (now > vEvalAt && vAvg) {
+      vEvalAt = now + 500;
+      if (vAvg > vBudget * 1.12) {
+        // missing frames: give up resolution now, and don't climb back for a while
+        if (vScale > V_MIN) vScale = Math.max(V_MIN, vScale - 0.07);
+        vHoldUntil = now + 15000; vGoodSince = 0;
+      } else if (vAvg < vBudget * 1.04) {
+        if (!vGoodSince) vGoodSince = now;
+        if (vScale < 1 && now > vHoldUntil && now - vGoodSince > 4000) { vScale = Math.min(1, vScale + 0.04); vGoodSince = now; }
+      } else vGoodSince = 0;
+    }
+    for (const v of pose.views) { try { v.requestViewportScale(vScale); } catch (e) {} }
   }
 
   // lasers on both hands — either one can point and click
@@ -147,6 +233,22 @@ export function setupXR({ renderer, camera, scene, controls, world, onSelect, ca
     rig.add(camera);
     for (const c of controllers) c.visible = true;
     try { renderer.xr.setFoveation(1); } catch (e) {}
+    // measure the head, and start the resolution governor from a clean slate
+    lift = 0; calib = { t: 0, hi: -Infinity, n: 0 };
+    vScale = 1; vAvg = 0; vLast = 0; vEvalAt = 0; vGoodSince = 0; vHoldUntil = 0;
+    /* ask for 72 Hz where the headset offers a choice. A Quest will happily
+       hand a page 90 and then show every frame twice when the page can't keep
+       up — 45 fps of judder. 72 held is smoother than 90 missed, and it is
+       20% more time to draw each frame. */
+    try {
+      const sess = renderer.xr.getSession();
+      const rates = sess && sess.supportedFrameRates;
+      if (rates && sess.updateTargetFrameRate) {
+        const want = [...rates].includes(72) ? 72 : Math.min(...rates);
+        vBudget = 1 / want;
+        Promise.resolve(sess.updateTargetFrameRate(want)).catch(() => {});
+      } else vBudget = 1 / ((sess && sess.frameRate) || 72);
+    } catch (e) {}
     // a mic that was refused outside is a mic that will never work in here,
     // and silence is the one failure nobody can diagnose from inside a headset
     if (micOk === false) setTimeout(() => note("voice off — the mic was blocked"), 1200);
@@ -370,15 +472,20 @@ export function setupXR({ renderer, camera, scene, controls, world, onSelect, ca
     const session = sessionOverride || renderer.xr.getSession();
     if (!session) return;
 
-    // push-to-talk on B or Y (either hand's top face button) — held, like
-    // V on a keyboard. works in every room, walking or flying.
-    if (onTalk) {
+    holdFrameRate();
+
+    // B or Y (either hand's top face button) is the MUTE switch — one press,
+    // not a hold. the mic is open from the moment you arrive; this is how you
+    // close it and open it again. works in every room, walking, flying, or
+    // sat at a cabinet.
+    if (onMicToggle) {
       let held = false;
       for (const src of session.inputSources) {
         const gp = src.gamepad;
         if (gp && gp.buttons[5] && gp.buttons[5].pressed) held = true;
       }
-      if (held !== talkHeld) { talkHeld = held; onTalk(held); }
+      if (held && !talkHeld) onMicToggle();
+      talkHeld = held;
     }
 
     // --- a cabinet game is on the panel: the controllers ARE the cabinet.
@@ -418,9 +525,10 @@ export function setupXR({ renderer, camera, scene, controls, world, onSelect, ca
     if (wasZeroG) {
       // back on solid ground: the rig's altitude belongs to the floor again
       wasZeroG = false;
-      rig.position.y = 0;
+      rig.position.y = lift;
       rig.updateMatrixWorld(true);
     }
+    trackHeight(dt, session);
 
     // --- sticks (xr-standard mapping: thumbstick on axes 2/3) ---
     let mx = 0, mz = 0, turn = 0;
@@ -615,7 +723,10 @@ export function setupXR({ renderer, camera, scene, controls, world, onSelect, ca
     // test rig: lets a headless harness drive the REAL step with a fake
     // session — the only way to exercise VR code without a headset
     vrPose,
-    _debug: { step, rig, controllers, vrPose, bodyYaw: () => bodyYaw },
+    scale: () => vScale,                        // the resolution governor's current answer (diag reads it)
+    micPrimed: () => micOk === true,            // did the flat-screen prompt say yes this visit?
+    _debug: { step, rig, controllers, vrPose, bodyYaw: () => bodyYaw, lift: () => lift,
+              governor: () => ({ scale: vScale, avg: vAvg, budget: vBudget, can: vCan }) },
     note,                                     // a transient message
     tip,                                      // what you're pointing at
     aimController: () => primary || controllers[0],

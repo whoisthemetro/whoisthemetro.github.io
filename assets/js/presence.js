@@ -49,9 +49,19 @@ function emitPose(uid, pose) {
    screen, so a desktop pose is the same four numbers it always was. */
 const VR_KEYS = ["hy", "hp", "hr", "lh", "rh"];
 let lastSentAt = 0;
-function sendPoseLoop() {
-  setInterval(() => {
-    if (!getPose) return;
+let lastPoseTick = 0;
+/* The pose tick is driven from TWO places: this module's own timer, and the
+   render loop (presence.pump). A page's timers are the browser's to slow down
+   — hidden tabs get one a second, and a headset browser presenting an
+   immersive session is entitled to treat the flat page the same way — while
+   the XR frame loop is the one clock that is guaranteed to keep running in a
+   headset. The gate below makes the double drive free: whoever arrives first
+   in a slot sends, the other finds nothing to do. */
+function poseTick() {
+    if (!getPose || !me) return;
+    const tickNow = Date.now();
+    if (tickNow - lastPoseTick < 1000 / POSE_HZ - 8) return;
+    lastPoseTick = tickNow;
     const p = getPose();
     /* the headset extras (head angles + both hands) ride along only inside a
        session, and they are ALREADY quantised by xr.js — coarsely enough that
@@ -72,8 +82,8 @@ function sendPoseLoop() {
     for (const k of VR_KEYS) if (p[k] !== undefined) msg[k] = p[k];
     if (chan) chan.send({ type: "broadcast", event: "pose", payload: msg });
     else bc?.postMessage({ type: "pose", ...msg });
-  }, 1000 / POSE_HZ);
 }
+function sendPoseLoop() { setInterval(poseTick, 1000 / POSE_HZ); }
 
 // the venue rides its OWN realtime channel, fully separate from the main world,
 // so a bedroom visitor's presence + 8Hz pose firehose is never even DELIVERED to
@@ -184,6 +194,7 @@ async function setSpace(space) {
 export const presence = {
   join,
   setSpace,
+  pump: poseTick,           // the render loop's hand on the pose clock
   space: () => currentSpace,
   count: () => peers.size + 1,
   onPeers: fn => { peerListeners.add(fn); return () => peerListeners.delete(fn); },

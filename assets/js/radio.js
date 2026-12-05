@@ -144,6 +144,14 @@ export function createRadio({ stations, storeKey, onStatus }) {
       sync();
     },
 
+    /* Someone ELSE switched the room's radio on, so this play() was not
+       started by anything you did — and a browser may refuse it for exactly
+       that reason, quietly, into a .catch(). Nothing ever tried again, so
+       the set sat there lit and silent. main.js calls this off your next
+       gesture (a tap, a trigger pull): if we're meant to be playing and
+       aren't, try again now that there is a gesture to stand on. */
+    nudge() { if (el && wantOn && el.paused && gain > 0.0005) sync(); },
+
     // adopt the room's shared station + power (a presence "radio" act arrived).
     // no static, no re-broadcast — this is us following someone else. volume
     // stays whatever this listener set it to.

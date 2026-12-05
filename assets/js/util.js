@@ -8,6 +8,18 @@ export const lerp = (a, b, t) => a + (b - a) * t;
 
 export const IS_TOUCH = matchMedia("(pointer: coarse)").matches;
 
+/* A standalone headset is a PHONE's GPU asked to draw the room twice, at a
+   higher resolution than any phone, ninety times a second. But it does not
+   look like a phone from in here: its browser reports a fine pointer (the
+   controllers behave like a mouse), so `IS_TOUCH` is false and a Quest was
+   being handed the whole desktop budget — soft shadows, twenty-four lights a
+   pixel, the wall art repainting at full rate. IS_TOUCH still means what it
+   says (touch CONTROLS); LOW_POWER is the question the renderer was really
+   asking. Tethered PC VR is a desktop and stays one. */
+export const IS_HEADSET = /OculusBrowser|Quest|PicoBrowser|Pico |Wolvic/i.test(
+  (typeof navigator !== "undefined" && navigator.userAgent) || "");
+export const LOW_POWER = IS_TOUCH || IS_HEADSET;
+
 // Paper colors for sticky notes (bg, ink)
 export const PAPERS = [
   { bg: "#f6e8a6", ink: "#3a3120" }, // classic yellow

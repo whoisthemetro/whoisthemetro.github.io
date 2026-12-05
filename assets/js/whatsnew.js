@@ -23,6 +23,21 @@
 
 export const WHATS_NEW = [
   {
+    date: "2026-12-04",
+    items: [
+      "voice is live now. it used to run about a second behind, sometimes several — you’d say something and wait. now it’s a real conversation",
+      "you can talk everywhere: in the venue, in the studio, and across a cabinet while you’re playing each other (hold V at a cabinet)",
+      "in a headset your mic is simply open when you arrive. press B or Y to mute, press again to unmute — no more holding a button to speak",
+      "in a headset you’re standing at eye level now, even sitting down or if your headset’s floor is off. click both sticks together to reset your height",
+      "the room no longer freezes when someone who’s been talking walks into the bathroom. that was the crash that made you reload",
+      "vr should run a lot smoother — it trades a little sharpness for a steady frame rate when things get busy",
+      "the sequencer in the studio was silent in a headset. it shouldn’t be any more",
+      "the radio is the same for everyone again. if you’d reloaded the page, the room used to ignore your dial",
+      "a two-player game doesn’t drop you if the connection hiccups — you both stay in the same match",
+      "type diag at the computer if something sounds or looks wrong. it tells you what the room thinks is going on",
+    ],
+  },
+  {
     date: "2026-10-09",
     items: [
       "there’s a new green-screen listening room at /song-ideas — 55 Metro tracks and collaborations, ready for the next project",

@@ -65,9 +65,13 @@ function buildIR(seconds = 2.2, decay = 3.0) {
 /* ---------- boot ---------- */
 
 // must be called from a real user gesture or the browser keeps us muted
-export function initAudio() {
+// ...or handed a context that is ALREADY running. The in-world studio passes
+// the room's: one audio thread instead of two, and no second context to be
+// born suspended when you arrive without a click (a headset's trigger pull).
+export function initAudio(shared = null) {
   if (ctx) { if (ctx.state === "suspended") ctx.resume(); return ctx; }
-  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  ctx = shared || new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state === "suspended") { try { ctx.resume(); } catch (e) {} }
   noiseBuf = buildNoise();
 
   comp = ctx.createDynamicsCompressor();

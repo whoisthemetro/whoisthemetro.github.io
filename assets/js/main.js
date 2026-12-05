@@ -50,7 +50,7 @@ import { TAG_COLORS } from "./graffiti.js";
 import { openOutfitPicker } from "./picker.js";
 import { createVRUI } from "./vrui.js";
 import { initAnalytics, track, analyticsBuffer } from "./analytics.js";
-import { openArcade, closeArcade, arcadeIsOpen, arcadeWantsEsc, handleGameMessage, setScoreHook, vrFrame as arcadeVrFrame, vrKey as arcadeVrKey } from "./arcade.js";
+import { openArcade, closeArcade, arcadeIsOpen, arcadeWantsEsc, handleGameMessage, setScoreHook, vrFrame as arcadeVrFrame, vrKey as arcadeVrKey, netPump as arcadeNetPump } from "./arcade.js";
 import { initPool } from "./pool.js";
 import { initBasket } from "./basketball.js";
 import { makeGymBall } from "./gymball.js";
@@ -79,7 +79,7 @@ import { clock as sClock } from "./studio/clock.js";
 import { net as sNet } from "./studio/net.js";
 import { setupPads } from "./studio/pads.js";
 import {
-  PAPERS, IS_TOUCH, safeUrl, hostOf, timeAgo, toast as domToast,
+  PAPERS, IS_TOUCH, IS_HEADSET, LOW_POWER, safeUrl, hostOf, timeAgo, toast as domToast,
   getIdentity, saveIdentity, shrinkImage,
 } from "./util.js";
 
@@ -149,7 +149,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 // shadows are two extra scene passes for a stripe of sun on the carpet. worth
 // it on a desktop, not worth a hot phone in someone's hand.
-renderer.shadowMap.enabled = !IS_TOUCH;
+renderer.shadowMap.enabled = !LOW_POWER;   // a headset is a phone GPU with two eyes — see util.js
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 /* A three.js FOV is VERTICAL, so on a tall narrow phone the horizontal view
@@ -255,7 +255,12 @@ const cullLights = { home: [], desi: [], crew: [], venue: [], gym: [], garden: [
    ratio, the 44 "home" lights were 95% of all GPU time (46 ms/frame). Only
    lights with a finite throw are adoptable — a light with no sphere can't be
    proven irrelevant, so it keeps its own slot. See lightpool.js. */
-const lightPool = makeLightPool(world.scene, IS_TOUCH ? { points: 8, spots: 6 } : { points: 12, spots: 12 });
+/* A headset gets the smallest bank: the pool's cost is slots x pixels, and a
+   Quest draws more pixels than a Retina laptop on a fraction of the GPU. Six
+   and five still light whatever is in front of you — the pool fills its slots
+   with the lights that reach the VIEW, and you cannot look at 44 at once. */
+const lightPool = makeLightPool(world.scene,
+  IS_HEADSET ? { points: 6, spots: 5 } : IS_TOUCH ? { points: 8, spots: 6 } : { points: 12, spots: 12 });
 for (const room in cullLights) for (const lt of cullLights[room]) lightPool.adopt(lt);
 
 let lightCullRoom = null;
@@ -369,7 +374,16 @@ setInterval(() => {
 }, 250);
 
 /* ---------------- voice: hold to talk, tap to leave it open ---------------- */
-voice.init(identity.uid, (p) => presence.sendVoice(p));
+/* the LIVE LINE (voice.js) needs three things from out here: the SFU broker,
+   a way to tell the room "my line is this one", and TURN servers if the boot
+   managed to fetch them. Without a backend none of it is reachable and voice
+   quietly stays on the walkie. */
+voice.init(identity.uid, (p) => presence.sendVoice(p), {
+  sfu: (path, body, method) => store.sfu(path, body, method),
+  signal: (p) => presence.sendSignal(p),
+  ice: () => (window.METRO_CONFIG && window.METRO_CONFIG.ICE_SERVERS) || null,
+});
+presence.onSignal((p) => voice.handleSignal(p));
 // a shared tab/screen killed from the browser's "Stop sharing" pill ends the set
 voice.setOnDJEnded(() => endSet());
 let djHeardAt = 0;            // last dj chunk we received — lights the ON AIR sign for listeners
@@ -468,7 +482,6 @@ function updateMicUI() {
 let micDownAt = 0, micLastTap = 0;
 micBtn.addEventListener("pointerdown", async (e) => {
   e.preventDefault();
-  if (inClub) return toast("the venue is chat-only — press T or 💬 to talk");
   micDownAt = Date.now();
   if (!voice.isOn()) {
     if (!(await voice.startTalk(false))) toast("the mic said no — check browser permissions");
@@ -511,7 +524,10 @@ micBtn.addEventListener("pointercancel", () => {
 });
 // desktop bonus: hold V to talk
 addEventListener("keydown", (e) => {
-  if (e.code === "KeyV" && !e.repeat && controls.locked && !modalOpen && entered && !inClub && !voice.isOn()) {
+  // (a cabinet game releases the pointer and counts as a modal, which used to
+  // mean you could not talk to the person you were playing against)
+  if (e.code === "KeyV" && !e.repeat && entered && !voice.isOn() &&
+      ((controls.locked && !modalOpen) || arcadeIsOpen())) {
     voice.startTalk(false).then(ok => { if (!ok) toast("the mic said no — check browser permissions"); updateMicUI(); });
   }
   // in THE GYM: SPACE jumps (routed here so it fires reliably), E throws a pass
@@ -1452,6 +1468,9 @@ function tagHitAt(e) {
    next thing you tap is the only chance we get. Costs nothing when the
    context is already running, which is almost always. */
 window.addEventListener("pointerdown", wakeAudio, { capture: true, passive: true });
+// ...and a radio the ROOM switched on, whose play() was refused for want of a
+// gesture, gets its second chance on the same tap (radio.js `nudge`)
+window.addEventListener("pointerdown", () => { try { for (const k in radios) radios[k].radio.nudge(); } catch (e) {} }, { capture: true, passive: true });
 window.addEventListener("touchend", wakeAudio, { capture: true, passive: true });
 
 renderer.domElement.addEventListener("pointerdown", (e) => {
@@ -3324,7 +3343,15 @@ radios.la = {
 let radioClock = 0;
 const radioSaveTimers = {};
 function broadcastRadio(desc) {
-  radioClock += 1;
+  /* This was a bare counter, and a counter restarts at zero when you reload.
+     Anyone who refreshed came back at 1 while the room sat at 7 — so every
+     dial they turned was "stale" to everybody else and silently ignored,
+     which is "they turned the radio on and I never heard it". Wall-clock
+     milliseconds, never allowed to run backwards: a fresh page is always
+     ahead of the past, and one machine with a wrong clock still can't lock
+     the others out, because everyone keeps their own clock at or past the
+     highest value they have seen. */
+  radioClock = Math.max(Date.now(), radioClock + 1);
   const i = desc.radio.info();
   desc.shared = { on: i.on, idx: i.idx, at: radioClock };
   presence.sendAct({ kind: "radio", which: desc.which, on: i.on, idx: i.idx, at: radioClock });
@@ -3550,7 +3577,13 @@ async function bootStudio() {
   if (studioBooted) return;
   studioBooted = true;
   const sUid = identity.uid + "." + Math.random().toString(36).slice(2, 7);
-  SA.initAudio();                       // rides the click that got us here
+  /* The studio used to open a SECOND AudioContext here, on the theory that it
+     "rides the click that got us here". In a headset there is no click — you
+     arrive off a trigger pull and a fade — and a context born without a
+     gesture stays suspended: the playhead ran and nothing made a sound. It
+     borrows the room's context now. If you can hear the room you can hear
+     the sequencer, and a headset runs one audio thread instead of two. */
+  SA.initAudio(audioGraph().ctx);
   // wake the mutable pair (plaits + clouds, wasm) and push the room's
   // current knob positions once the worklets are actually listening
   SA.initMI().then(() => sApplyMixer()).catch(() => {});
@@ -4279,6 +4312,7 @@ async function tryClub() {
 }
 function setupClub() {
   inClub = true;
+  voice.leaveSpace();                     // tell the room we're leaving that our line goes with us
   presence.setSpace("venue");             // the venue is its own world — main-world traffic can't reach it
   controls.pos.x = world.clubSpawn.x;
   controls.pos.z = world.clubSpawn.z;
@@ -4287,9 +4321,11 @@ function setupClub() {
   setClubBed(clubBedFor());              // soothing bed matched to the theme
   setClubTone(true);                     // the idle bed, until a set starts
   voice.setInClub(true);                 // now the set can reach your ears
-  // the venue is sealed: the mic goes quiet (chat only), the cat HUD and any
-  // flight strip that crept up at home are gone — only the set + chat get in
-  voice.stopTalk(); updateMicUI();
+  /* the venue USED to seal voice out entirely — mic forced off, every incoming
+     chunk dropped, "chat only". Two people who rode the lift there together
+     could not hear each other. It is a room like the others now: your mic
+     stays exactly as you had it, and since the venue rides its own presence
+     channel you hear the people who are actually in here with you. */
   hideFlightStrip();
   document.body.classList.add("in-club");
   djHeardAt = 0;
@@ -4306,6 +4342,7 @@ function setupClub() {
   if (entered) safeLock();
 }
 function teardownClub() {
+  voice.leaveSpace();
   presence.setSpace("world");             // back to the main world's channel
   if (voice.djLive()) voice.stopDJ();    // you can't broadcast from the street
   voice.setInClub(false);
@@ -5793,6 +5830,24 @@ const TERM_COMMANDS = {
     termPrint(`hawthorne, ca — ${sky}${temp}` + (wx.clouds != null ? ` · cloud cover ${Math.round(wx.clouds * 100)}%` : ""));
   } },
   time: { blurb: "studio clock (LA)", run() { termPrint(laTime()); } },
+  /* The one way to see what the room thinks is happening from INSIDE a
+     headset, where there is no console and no dev tools. Every line is a
+     question somebody had to guess at after the first two-person VR session:
+     is the sound running, is my voice on the fast line or the slow one, whose
+     voice am I actually receiving, how many frames am I getting. */
+  diag: { blurb: "what the room thinks is going on — sound, voice, frames", run() {
+    const a = audioGraph(), sc = SA.audioCtx(), ls = voice.lineStats();
+    const who = (uid) => (lastPeers.get(uid) && lastPeers.get(uid).name) || uid.slice(0, 6);
+    termPrint("diagnostics", "bright");
+    termPrint(`  frames   ${Math.round(fpsEma)} fps` + (inVR() ? ` · headset · render scale ${Math.round(xr.scale() * 100)}%` : ""));
+    termPrint(`  sound    room ${a.ctx ? a.ctx.state : "not started"} · studio ${sc ? sc.state + (sc === a.ctx ? " (shared)" : "") : "not started"}`);
+    const sending = ls.transport === "live" ? "on the live line" : ls.transport === "walkie" ? "on the walkie (slow)" : "nothing going out";
+    termPrint(`  mic      ${ls.mode === "off" ? "muted" : ls.mode} · ${sending} · line ${ls.pub}`);
+    termPrint(`  hearing  ${ls.hearing.length ? ls.hearing.map((h) => `${who(h.uid)} ${h.state}`).join(" · ") : "nobody's live line"}`);
+    termPrint(`  room     ${presence.count()} here · ${presence.space()} · ${store.mode}`);
+    if (frameFaults.size) for (const [m, n] of frameFaults) termPrint(`  fault    ${m} ×${n}`, "warn");
+    else termPrint("  faults   none");
+  } },
   whoami: { blurb: "your name in the room", run() {
     termPrint(identity.name || "visitor");
   } },
@@ -5874,6 +5929,7 @@ function openVRPC() {
         // the moment the teleport carries you out of reach
         cmd("music"),
         { label: "new all", tip: "the whole history", cb: () => runTerm("new all") },
+        cmd("diag"),
         cmd("clear"),
         { label: "exit", tip: "back to the room", cb: () => vrui.close() },
       ] },
@@ -6071,6 +6127,7 @@ addEventListener("keydown", (e) => {
     const newcomer = [...peers.keys()].some(uid => !lastPeers.has(uid));   // someone just walked in
     $("#online-count").textContent = String(peers.size + 1);
     lastPeers = peers;
+    voice.setPeers(peers.keys());         // let go of anyone's line who isn't in the room any more
     for (const uid of [...peerX.keys()]) if (!peers.has(uid)) peerX.delete(uid);
     for (const uid of [...peerScope.keys()]) if (!peers.has(uid)) peerScope.delete(uid);
     refreshGhostScope();                  // build/keep only the avatars of people in your room
@@ -6081,7 +6138,8 @@ addEventListener("keydown", (e) => {
     if (newcomer) {
       for (const k in radios) {
         const d = radios[k];
-        if (d.shared && d.shared.on) presence.sendAct({ kind: "radio", which: d.which, on: true, idx: d.shared.idx, at: d.shared.at });
+        // on OR off: a newcomer needs the room's clock as much as its station
+        if (d.shared && d.shared.at) presence.sendAct({ kind: "radio", which: d.which, on: !!d.shared.on, idx: d.shared.idx, at: d.shared.at });
       }
       // and the big screen — same trick, so a walk-in sees the video at once
       // instead of waiting up to 5s for the next re-announce tick
@@ -6361,19 +6419,15 @@ const xr = setupXR({
     state: () => voice.micPermission(),
     prime: () => voice.primeMic(),
   },
-  onTalk: (held) => {
-    if (held) {
-      if (inClub || voice.isOn()) return;
-      voice.startTalk(false).then((ok) => {
-        if (!ok) { xrRef && xrRef.note("mic blocked — allow it outside vr"); return; }
-        xrRef && xrRef.note("🎤 live");
-        updateMicUI();
-      });
-    } else if (voice.mode() === "ptt") {
-      voice.stopTalk();
-      xrRef && xrRef.note("mic off");
-      updateMicUI();
-    }
+  /* B / Y is a MUTE switch in a headset, not a talk button. Your hands are
+     full of controllers and you are there to talk to somebody; holding a
+     button down for every sentence was the wrong default. The mic opens when
+     the session starts (see vrMicOpen below) and this toggles it. */
+  onMicToggle: () => {
+    if (voice.isOn()) {
+      voice.stopTalk(); updateMicUI();
+      xrRef && xrRef.note("🔇 muted — B / Y to unmute");
+    } else vrMicOpen("🎤 mic open — B / Y mutes");
   },
   zerogDisc: {
     free: () => inArena && !disc.holder,
@@ -6398,6 +6452,11 @@ const xr = setupXR({
     // silently swallow every trigger pull. if nothing is actually on
     // screen and we're not mid-lift, the flag is stale — clear it.
     if (modalOpen && !elevBusy && !document.querySelector(".overlay.show")) modalOpen = false;
+    /* a trigger pull is the only "gesture" a headset has, so it gets the job
+       every tap has on a flat screen: wake a stopped audio context, and give
+       a radio the room switched on (whose play() was refused for want of a
+       gesture) another go. Free when nothing is wrong. */
+    try { wakeAudio(); for (const k in radios) radios[k].radio.nudge(); } catch (e) {}
     if (modalOpen) return;
     xrAim = controller;
     try { controls.actionFns.forEach((f) => f(0, 0)); }
@@ -6407,11 +6466,41 @@ const xr = setupXR({
 
 xrRef = xr;   // helpers above can reach it now that it exists
 
+/* Open the mic for a headset — but ONLY if the browser has already said yes.
+   A permission prompt cannot be drawn inside an immersive session; Quest ends
+   the session to ask. So this never calls getUserMedia on a "maybe": the
+   question was settled on the flat screen by the [enter vr] button, and if
+   the answer there was no, the wrist says so instead of ejecting you. */
+let vrOpenedMic = false;
+async function vrMicOpen(msg) {
+  let st = "unknown";
+  try { st = await voice.micPermission(); } catch (e) {}
+  if (!(st === "granted" || (st === "unknown" && xr.micPrimed && xr.micPrimed()))) {
+    xr.note("voice off — allow the mic outside vr");
+    return;
+  }
+  const ok = await voice.startTalk(true);
+  updateMicUI();
+  if (ok) vrOpenedMic = true;
+  xr.note(ok ? msg : "voice off — the mic was blocked");
+}
+renderer.xr.addEventListener("sessionstart", () => {
+  // a beat after arrival, so it doesn't land on top of the first frames
+  setTimeout(() => { if (renderer.xr.isPresenting && !voice.isOn()) vrMicOpen("🎤 mic open — B / Y mutes"); }, 900);
+});
+renderer.xr.addEventListener("sessionend", () => {
+  // the flat screen is hold-to-talk; don't leave an open mic behind the headset
+  if (vrOpenedMic && voice.mode() === "open") { voice.stopTalk(); updateMicUI(); }
+  vrOpenedMic = false;
+});
+
 // leaving the session leaves its windows behind — the flat screen has real
 // overlays, and a forgotten panel would hang in front of the desktop camera
 renderer.xr.addEventListener("sessionend", () => vrui.close());
 
 window.METRO_DEBUG = { renderer, camera, world, controls, xr, disc, hoop: hoopGame, lightPool,
+  voice, presence, faults: () => [...frameFaults], fps: () => fpsEma, runTerm: (c) => runTerm(c),
+  studioAudio: () => ({ ctx: SA.audioCtx(), room: audioGraph().ctx }),
   vrArcadePanel: { open: openVrArcadePanel, close: closeVrArcadePanel },
   // the in-world windows, reachable without a headset — the smoke harness
   // can't start a session, but it can open a panel and look at it
@@ -6503,6 +6592,18 @@ let grimeSaveAt = 0;     // last time we pushed the carpet snapshot to room_stat
    headset: a dropped frame there is a lurch in the stomach, not a hiccup. */
 const FRAME_MS = IS_TOUCH ? 1000 / 40 : 0;
 let lastFrameAt = 0;
+let fpsEma = 60;
+// one report per KIND of fault: the console gets the stack, the visitor gets
+// a line (which the wrist HUD mirrors in a headset), and `diag` keeps count
+const frameFaults = new Map();
+function frameFault(e) {
+  const msg = String((e && e.message) || e).slice(0, 70);
+  const n = (frameFaults.get(msg) || 0) + 1;
+  frameFaults.set(msg, n);
+  if (n !== 1) return;
+  console.error("[metro] a frame faulted (the loop carries on):", e);
+  try { toast("⚠ " + msg); } catch (e2) {}
+}
 renderer.setAnimationLoop(() => {
   if (FRAME_MS && !xr.presenting()) {
     const now = performance.now();
@@ -6512,6 +6613,22 @@ renderer.setAnimationLoop(() => {
   }
   const dt = Math.min(clock.getDelta(), 0.05);
   t += dt;
+  if (dt > 0) fpsEma += ((1 / dt) - fpsEma) * 0.05;
+  /* THE LOOP MUST OUTLIVE ITS CONTENTS. three.js asks for the next frame only
+     AFTER this callback returns, so a single exception anywhere below used to
+     end the room for good: no more frames, on a flat screen a frozen picture,
+     in a headset a frozen world you had to reload out of. That is what the
+     bathroom-reverb bug did to everyone in the room at once (see voice.js).
+     So everything that isn't drawing sits inside one try, the drawing sits in
+     another, and a fault is reported ONCE per kind instead of sixty times a
+     second. A broken subsystem now costs that subsystem, not the world.
+     (not re-indented on purpose — the diff stays readable.) */
+  try {
+  // networking keeps its own timers, but a headset browser is free to slow a
+  // page's timers while it presents — so the frame loop pumps them as well.
+  // both are time-gated inside, so being called from two places is harmless.
+  presence.pump();
+  arcadeNetPump();
   if (xr.presenting()) xr.tick(dt); else controls.update(dt);
   aWorldReady();                       // analytics: world_loaded (first frame)
   if (entered) aSetRoom(aRoomNow());   // analytics: room_entered/exited + session_engaged
@@ -6754,9 +6871,12 @@ renderer.setAnimationLoop(() => {
   }
   shieldMesh.visible = inArena && !!controls.blocking;
   if (inArena) setThruster(controls.thrusting);
-  stepRideCam(dt);                         // nudge the camera while the car travels
-  lightPool.update(camera, dt);            // refill the light slots for THIS view (lightpool.js)
-  renderer.render(world.scene, camera);
-  screen.renderCSS(camera);                // the venue big screen (flat <video> on the wall via CSS3D)
-  if (dbg) dbg.tick(dt);                    // diagnostics overlay (only when #debug)
+  } catch (e) { frameFault(e); }
+  try {
+    stepRideCam(dt);                         // nudge the camera while the car travels
+    lightPool.update(camera, dt);            // refill the light slots for THIS view (lightpool.js)
+    renderer.render(world.scene, camera);
+    screen.renderCSS(camera);                // the venue big screen (flat <video> on the wall via CSS3D)
+    if (dbg) dbg.tick(dt);                    // diagnostics overlay (only when #debug)
+  } catch (e) { frameFault(e); }
 });

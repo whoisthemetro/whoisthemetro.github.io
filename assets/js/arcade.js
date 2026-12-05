@@ -866,11 +866,68 @@ const GAMES = { defender: Defender, pong: Pong, tron: Tron, pac: Pacman };
 
 let netTimer = null;
 
+/* --- staying in a two-player game -------------------------------------
+   The seat used to be lost the first time the other side went quiet for four
+   seconds, and there was no way back: the host dropped its `peer`, went on
+   ignoring the guest's input (which only counts from a known peer), and the
+   guest sat watching a game that had stopped listening — "it kicked him out
+   and we hadn't done anything". Four seconds is one bad moment on a socket
+   that is also carrying poses and voice.
+
+   Now the seat heals instead of ending:
+     · the timeout is 12 s, and it is measured against ANY traffic from them;
+     · the traffic itself re-seats you. A host with no peer that receives
+       input adopts the sender; a guest with no peer that receives state
+       adopts the host. Neither restarts the match — the score survives;
+     · someone sitting alone at a two-player cabinet re-offers the seat every
+       two seconds, so two people who BOTH lost each other find each other.
+   The roles can never cross: whoever is sending `state` is the host. */
+const PEER_TIMEOUT = 12000;
+let lastSeatOffer = 0, lastNetTick = 0, lastNetKey = "", lastNetSent = 0;
+function netTick() {
+  if (!current?.mp || !net || !gameId) return;
+  const now = Date.now();
+  if (now - lastNetTick < 42) return;            // ~20 Hz, whoever calls
+  lastNetTick = now;
+  if (peer && now - peer.lastSeen > PEER_TIMEOUT) peer = null;   // they really did go
+  if (!peer) {
+    if (now - lastSeatOffer > 2000) { lastSeatOffer = now; net.send({ game: gameId, sub: "sit" }); }
+    return;
+  }
+  /* only say it when it CHANGED (or every 400 ms, so the other side still
+     knows we're here). A paddle that isn't moving used to be re-sent twenty
+     times a second, and this rides the same socket as everyone's poses — the
+     backend meters that socket per second and shuts the channel when it is
+     over, which takes the whole room's traffic down with the game. */
+  const host = peer.role === "host";
+  const d = host ? current.netState() : current.netInput();
+  let key = "";
+  try { key = JSON.stringify(d); } catch (e) {}
+  if (key && key === lastNetKey && now - lastNetSent < 400) return;
+  lastNetKey = key; lastNetSent = now;
+  net.send({ game: gameId, sub: host ? "state" : "input", d });
+}
+// the world loop calls this too: in a headset the page's timers are not a
+// clock to rely on, and the XR frame loop is
+export function netPump() { if (netTimer) netTick(); }
+
 export function handleGameMessage(p) {
   if (!gameId) {
     return;
   }
   if (p.game !== gameId) return;
+  if (!peer && current?.mp && p.sub === "input") {
+    // a guest we'd given up on is still playing — take them back, mid-match
+    peer = { uid: p.uid, role: "host", lastSeen: Date.now() };
+    current.applyInput?.(p.d);
+    return;
+  }
+  if (!peer && current?.mp && p.sub === "state") {
+    // the host we'd given up on is still running the game — sit back down
+    peer = { uid: p.uid, role: "guest", lastSeen: Date.now() };
+    current.applyState?.(p.d);
+    return;
+  }
   if (p.sub === "sit" && current?.mp && !peer) {
     // someone sat down at our cabinet — we were first, so we host
     peer = { uid: p.uid, role: "host", lastSeen: Date.now() };
@@ -878,7 +935,11 @@ export function handleGameMessage(p) {
     current.init?.();   // fresh match for two humans
   } else if (p.sub === "host" && p.to === net?.myUid && current?.mp) {
     peer = { uid: p.uid, role: "guest", lastSeen: Date.now() };
-    current.init?.();
+    if (!p.keep) current.init?.();     // `keep`: a re-seat into a match already running
+  } else if (p.sub === "sit" && peer && p.uid === peer.uid) {
+    // they lost us and are asking again — we still have them, so just say so
+    peer.lastSeen = Date.now();
+    if (peer.role === "host") net?.send({ game: gameId, sub: "host", to: p.uid, keep: 1 });
   } else if (p.sub === "state" && peer?.role === "guest") {
     peer.lastSeen = Date.now();
     current.applyState?.(p.d);
@@ -1069,17 +1130,13 @@ export function openArcade(id, netAdapter) {
   cv.classList.remove("hidden");
   current.init();
   document.querySelector("#arcade .arcade-help").textContent =
-    current.help + " · ESC to walk away";
+    current.help + " · hold V to talk · ESC to walk away";
   document.getElementById("arcade").classList.add("show");
 
   if (current.mp && net) {
     net.send({ game: gameId, sub: "sit" });
-    netTimer = setInterval(() => {
-      if (!peer) return;
-      if (Date.now() - peer.lastSeen > 4000) { peer = null; return; }   // they vanished
-      if (peer.role === "host") net.send({ game: gameId, sub: "state", d: current.netState() });
-      else net.send({ game: gameId, sub: "input", d: current.netInput() });
-    }, 50);
+    lastSeatOffer = Date.now();
+    netTimer = setInterval(netTick, 50);
   }
 
   buildPads(current.pad);

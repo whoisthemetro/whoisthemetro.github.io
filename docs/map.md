@@ -76,6 +76,8 @@ for python-heredoc edits, so **leave them intact.**
 | Lighting cost / the light slots | `lightpool.js`, `main.js` ~181 (pool creation + `applyLightCull`), ~5486 (the per-frame refill) |
 | Movement, collision, look, aim-lock | `controls.js` |
 | Sound | `ambience.js` |
+| Voice between people — the live line (WebRTC via the SFU) and the walkie fallback | `voice.js` (the whole of it), `main.js` (`voice.init`, `vrMicOpen`, the mic button, `setupClub`), `presence.js` (`sendSignal` carries the `vox` announce), `store.js` (`sfu`, `getIceServers`), `supabase/functions/{sfu,turn}`. Test: `~/metro-smoke/voiceline.js` |
+| A headset's eye height, mute switch, frame-rate governor | `xr.js` (`trackHeight`, `onMicToggle`, `holdFrameRate`). Test: `~/metro-smoke/vrsession.js` |
 | The sequencer room | `assets/js/studio/*`, `docs/studio.md`, `tools/mi/` for the wasm |
 | Shader art on the slabs | `shaderart.js` (+ `PANEL_SHADERS` in world.js) |
 | The cat | `cat.js` |

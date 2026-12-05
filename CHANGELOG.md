@@ -4,6 +4,70 @@ what changed in the room, newest first. every push to main goes
 straight to whoisthemetro.com, so each line here shipped the day
 it says it did.
 
+## 2026-12-04 — the first two-person headset session, and everything it broke
+
+Metro and a friend spent an evening in the room on Quest 3s and came back with
+a list: crashes that needed a reload, voice seconds behind, no voice in the
+venue or at a cabinet, a silent studio, a radio only one of them could hear,
+a view from knee height, a Pong game that threw one of them out. Ten causes,
+none of them the one it looked like from inside.
+
+- **The crash was one undeclared variable.** `voice.setSpeakerBath` read
+  `ctx.currentTime` in a scope with no `ctx`. It only evaluates that the first
+  frame somebody WHO HAS SPOKEN stands on the bathroom tile, and it throws
+  from inside the animation callback — and three.js re-arms its loop *after*
+  the callback returns, so one throw ends rendering for good. Everyone in the
+  room froze the moment a talker walked into the bathroom. `bathloop.js`:
+  342 frames in 1.5 s before, **0** after; 325 with the fix.
+- **The loop can no longer die.** Everything that isn't drawing sits in one
+  `try`, the drawing in another, and a fault is reported once per kind (toast,
+  wrist HUD, `diag`). A broken subsystem costs that subsystem. Proven by
+  making the cat throw every frame: 338 frames drawn, one report.
+- **Voice is WebRTC now.** Each mic is published ONCE to the Cloudflare SFU
+  the venue screen-share already uses, and the room pulls it from the edge.
+  The old 600 ms base64 chunks over the presence socket stay as the automatic
+  fallback (local mode, SFU down) and cover the second the line takes to come
+  up. `voiceline.js`, two real browsers through the real SFU on isolated
+  channels, first beep in to first beep out: **66 ms live, 766 ms walkie** —
+  and the walkie number is a floor, on one machine with a perfect network.
+  Mute is `track.enabled`, so it is instant and the line stays up.
+- **The venue has voice.** It force-closed the mic on entry and dropped every
+  incoming chunk ("sealed: chat only"). It rides its own presence channel, so
+  who hears whom is already who is in there. The mic button is back in it.
+- **In a headset the mic is OPEN and B/Y is MUTE**, not hold-to-talk. It never
+  calls getUserMedia on an undecided permission from inside a session — that
+  is the prompt that ejects you — so the flat-screen door still settles it.
+- **Eye height.** The rig is lifted until your eyes are at 1.62 m when the
+  headset reports a head below 1.40 or above 1.95: seated, a floor set wrong,
+  or a reference space with no floor at all (head at 0). A believable height
+  is left alone and ducking still ducks. Both stick-clicks re-measure.
+- **A headset is LOW_POWER.** Quest reports a fine pointer, so `IS_TOUCH` was
+  false and it got the desktop budget: soft shadows, a 12+12 light pool, wall
+  art at full rate. `IS_HEADSET` (UA) + `LOW_POWER` in util.js; pool is 6+5.
+- **The frame rate is held, resolution gives.** `XRView.requestViewportScale`,
+  stepped down fast when the average frame time is over budget (floor 0.55),
+  up slowly after a 15 s hold. And it asks for 72 Hz: 72 held beats 90 missed.
+- **The studio is on the room's AudioContext.** It opened its own, "riding the
+  click that got us here"; a headset arrives off a trigger and a fade, and a
+  context born without a gesture is born suspended. One context, one audio
+  thread. Both wasm synths still load on it (same module URL, cached).
+- **The radio's clock survives a reload.** It was a counter from zero, so
+  anyone who refreshed was "stale" to the room and their dial was ignored.
+  Wall-clock ms, monotonic, and a newcomer is told the state even when OFF.
+  A refused `play()` gets another go on your next tap or trigger.
+- **A two-player cabinet heals.** 4 s of silence used to end the seat with no
+  way back. 12 s now, traffic re-seats either side into the SAME match, a lone
+  player re-offers the seat, and unchanged state/input is no longer re-sent 20
+  times a second down the socket everything else shares. V talks at a cabinet.
+- Pose and cabinet networking are pumped from the render loop as well as from
+  timers — a headset browser may slow a page's timers while it presents.
+- `diag` at the computer (and a button in the VR window): frames, both audio
+  states, which transport your voice is on, whose line you are receiving.
+
+NOT verified on hardware: everything above was proven headlessly. Open-mic
+echo on the Quest's own speakers, whether its second AudioContext really was
+suspended, and whether 6+5 lights is the right budget all need a headset.
+
 ## 2026-11-13 — song ideas: "Too Good" (56)
 
 - Pinned to the TOP of the list (`TOP` in tracks.js) and is what the page

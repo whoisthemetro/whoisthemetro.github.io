@@ -22,7 +22,7 @@
    ============================================================ */
 
 import * as THREE from "three";
-import { rand, IS_TOUCH } from "./util.js";
+import { rand, LOW_POWER } from "./util.js";
 import { getSunPosition, getMoonPosition, getMoonIllumination, getStarPosition, getPlanetPositions, STARS } from "./astro.js";
 import { makeAttractScreen } from "./arcade.js";
 import { SHADER_ART, KUKO_A, KUKO_B, KUKO_IMAGE } from "./shaderart.js";
@@ -2764,7 +2764,7 @@ void main() { mainImage(gl_FragColor, vUv * iResolution.xy); }
   /* the gallery pieces don't paint the screen any more — each one paints a
      small texture of its own and the slab wears that. see shaderbake.js for
      why (it was 47% of a frame at the spawn view). */
-  const shaderBake = makeShaderBake(renderer, IS_TOUCH
+  const shaderBake = makeShaderBake(renderer, LOW_POWER
     ? { px: 256, hz: 12, perFrame: 1, near: 7 }
     : { px: 512, hz: 20, perFrame: 2, near: 9 });
 
@@ -2892,7 +2892,7 @@ void main() { mainImage(gl_FragColor, vUv * iResolution.xy); }
        its own rate rather than the display's. A cellular automaton at 12Hz
        looks exactly as alive as one at 120: nobody is counting its
        generations, they are looking at a rug. */
-    const KUKO_HZ = IS_TOUCH ? 12 : 30;
+    const KUKO_HZ = LOW_POWER ? 12 : 30;
     const KUKO_NEAR = 9;              // metres; the rug sits in the bedroom
     let kFrame = 0, kAcc = 0;
     tickKuko = (elapsed2, dt2, ppos) => {
@@ -9577,7 +9577,7 @@ void main() { mainImage(gl_FragColor, vUv * iResolution.xy); }
   swirl.add(swirlA);
   // phones get one mover, not two — the room runs 20+ point lights and the
   // toon shader loops every one per fragment, so this is the cheap cut
-  const swirlB = IS_TOUCH ? null : new THREE.PointLight(0x3fd2ff, 48, 9, 2);
+  const swirlB = LOW_POWER ? null : new THREE.PointLight(0x3fd2ff, 48, 9, 2);
   if (swirlB) { swirlB.position.set(-1.7, -0.95, 0); swirl.add(swirlB); }
   addC(swirl);
 

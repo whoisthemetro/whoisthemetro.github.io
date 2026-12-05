@@ -864,7 +864,6 @@ textarea:focus, input:focus { border-color: var(--amber); }
   background: #ff7ad9; box-shadow: 0 0 8px rgba(255, 122, 217, 0.6);
 }
 body.in-club #cat-pill { display: none; }
-body.in-club #mic-btn { display: none; }     /* beats the coarse-pointer rule (id + class + element) */
 body.in-club #flight-strip { display: none; }
 
 /* ====== echo arena team chooser ====== */

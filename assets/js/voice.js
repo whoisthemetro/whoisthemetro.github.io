@@ -1,18 +1,30 @@
 /* ============================================================
-   THE METRO — voice, walkie-talkie style
+   THE METRO — voice
 
-   The mic records short self-contained chunks (600 ms — each one
-   restarts the recorder so every blob has its own header and
-   decodes alone), ships them base64 over the presence channel,
-   and the other side chains them gap-free on the audio clock.
-   Half a second of latency, zero NAT problems, and it already
-   sounds like an intercom — which is the brief.
+   TWO transports, one mic, one set of ears.
 
-   Two ways to talk: hold the button (push-to-talk) or tap it
-   to leave the mic open. In the arena every incoming voice goes
-   through the squawk box: tight bandpass, a hair of grit, and a
-   long metal-room tail. Never loud — the master compressor and
-   a 0.55 bus make sure of it.
+   THE LIVE LINE is WebRTC. You publish your mic ONCE to Cloudflare's
+   SFU (the same one the venue screen-share rides) and everyone in the
+   room pulls it from the edge: Opus over UDP, a real jitter buffer,
+   ~150-250 ms mouth to ear. This is what a conversation needs.
+
+   THE WALKIE is what there was before, and it is still here as the
+   fallback: the mic recorded in 600 ms self-contained chunks, shipped
+   base64 over the presence socket and chained on the audio clock. It
+   can never be better than about a second behind — 600 ms of recording
+   before the first byte leaves, on a TCP socket shared with poses and
+   game state, and a playhead that only ever slips later — which is
+   what "we talk and they hear it seconds later" was. It stays because
+   it needs nothing but the socket: local mode, an SFU that is down, a
+   network that will not pass WebRTC at all.
+
+   A speaker uses exactly one of them at a time (the walkie covers the
+   second or two the line takes to come up, then stops), and a listener
+   who has someone's line ignores their chunks.
+
+   In the arena every incoming voice goes through the squawk box: tight
+   bandpass, a hair of grit, and a long metal-room tail. Never loud —
+   the master compressor and a 0.55 bus make sure of it.
    ============================================================ */
 
 import { audioGraph } from "./ambience.js";
@@ -127,13 +139,21 @@ function remoteLoud() {
   return peak;
 }
 
+let walkieOn = false;        // is the chunk loop running right now?
+function startWalkie() {
+  if (walkieOn || mode === "off" || !micStream || pub.state === "live") return;
+  if (!window.MediaRecorder || !pickMime()) return;
+  walkieOn = true;
+  recordLoop();
+}
 function recordLoop() {
-  if (mode === "off" || !micStream) return;
+  // the live line is up (or you stopped talking): the walkie stands down
+  if (mode === "off" || !micStream || pub.state === "live") { walkieOn = false; return; }
   const mime = pickMime();
   let rec;
   try {
     rec = new MediaRecorder(micStream, mime ? { mimeType: mime, audioBitsPerSecond: 24000 } : undefined);
-  } catch (e) { mode = "off"; return; }
+  } catch (e) { walkieOn = false; return; }
   recorder = rec;
   const parts = [];
   rec.ondataavailable = (e) => { if (e.data && e.data.size) parts.push(e.data); };
@@ -148,7 +168,7 @@ function recordLoop() {
     const speech = mode === "ptt" || !canMeasure || chunkPeak > (gateOpen ? GATE_OFF : GATE_ON);
     gateOpen = speech;
     const feedback = mode === "open" && duckedChunk;   // see "feedback control"
-    if (parts.length && mode !== "off" && speech && !feedback) {
+    if (parts.length && mode !== "off" && speech && !feedback && pub.state !== "live") {
       const blob = new Blob(parts, { type: rec.mimeType });
       if (blob.size > 200 && blob.size < 48000 && sendFn) {
         const data = await blobToB64(blob);
@@ -364,20 +384,270 @@ function makePlayer(ctx, master) {
   const bath = ctx.createGain();
   bath.gain.value = 0;
   out.connect(bath);
-  return { out, dryIn, fxIn, bath, bathOn: false,
+  /* one way in, two gates. A walkie chunk used to pick dry-or-squawk at the
+     moment it was scheduled, which was fine for something 600 ms long. A live
+     line is ONE source for the whole visit, so the choice has to be a pair of
+     gains that can be turned while it plays. */
+  const inp = ctx.createGain();
+  const dryGate = ctx.createGain(), fxGate = ctx.createGain();
+  dryGate.gain.value = arenaFx ? 0 : 1;
+  fxGate.gain.value = arenaFx ? 1 : 0;
+  inp.connect(dryGate).connect(dryIn);
+  inp.connect(fxGate).connect(fxIn);
+  return { out, dryIn, fxIn, inp, dryGate, fxGate, bath, bathOn: false,
            playhead: 0, ana, buf: new Uint8Array(ana.fftSize), level: 0 };
 }
 
+/* ============================================================
+   THE LIVE LINE
+   ============================================================ */
+let sfuFn = null;            // (path, body, method) -> { status, data } — the SFU broker
+let signalFn = null;         // (payload) -> void — a tiny announcement over presence
+let iceFn = null;            // () -> extra ICE servers (TURN), or null
+let lineWanted = true;       // false once we know there is no SFU to talk to
+const pub = { pc: null, session: null, track: null, state: "idle", gen: 0, fails: 0, retryAt: 0, since: 0 };
+const subs = new Map();      // uid -> { uid, session, track, pc, el, src, state, seenAt, deadAt }
+let lineTimer = null;
+
+const rtcOK = () => lineWanted && !!sfuFn && !!signalFn && typeof RTCPeerConnection !== "undefined";
+function pcConfig() {
+  // the SFU is a public edge, so plain STUN nearly always does it. TURN (over
+  // TCP/TLS too) is there for the network that will not pass UDP at all.
+  let ice = [{ urls: "stun:stun.cloudflare.com:3478" }];
+  try { const extra = iceFn && iceFn(); if (extra && extra.length) ice = extra; } catch (e) {}
+  return { iceServers: ice, bundlePolicy: "max-bundle" };
+}
+const okRes = (r) => r && r.status < 300 && r.data;
+
+function announce() {
+  if (pub.state !== "live" || !signalFn) return;
+  try { signalFn({ kind: "vox", uid: myUid, session: pub.session, track: pub.track }); } catch (e) {}
+}
+
+function dropPub(tell) {
+  pub.gen++;
+  if (tell && pub.session && signalFn) { try { signalFn({ kind: "vox-off", uid: myUid, session: pub.session }); } catch (e) {} }
+  if (pub.pc) { try { pub.pc.onconnectionstatechange = null; pub.pc.close(); } catch (e) {} }
+  pub.pc = null; pub.session = null; pub.track = null; pub.state = "idle";
+}
+
+async function ensurePublished() {
+  if (!rtcOK() || !micStream) return;
+  if (pub.state === "live" || pub.state === "connecting") return;
+  if (Date.now() < pub.retryAt) return;
+  const track = micStream.getAudioTracks()[0];
+  if (!track) return;
+  pub.state = "connecting";
+  const gen = ++pub.gen;
+  let pc = null;
+  const fail = (e) => {
+    if (gen !== pub.gen) return;
+    // if the room was already pulling this line, tell it — otherwise every
+    // listener keeps ignoring our walkie for the 12 s it takes to notice
+    if (pub.session && signalFn) { try { signalFn({ kind: "vox-off", uid: myUid, session: pub.session }); } catch (e2) {} }
+    try { if (pc) pc.close(); } catch (e2) {}
+    pub.pc = null; pub.session = null; pub.track = null; pub.state = "idle";
+    pub.fails++;
+    // no broker at all (local mode) is not going to get better by asking again
+    if (e && /sfu unavailable/.test(String(e.message || e))) lineWanted = false;
+    pub.retryAt = Date.now() + Math.min(30000, 1500 * Math.pow(2, Math.min(5, pub.fails)));
+    startWalkie();               // somebody is talking: don't leave them mute while we retry
+  };
+  try {
+    const s = await sfuFn("sessions/new");
+    if (!okRes(s) || !s.data.sessionId) throw new Error("sfu session failed");
+    if (gen !== pub.gen) return;
+    pc = new RTCPeerConnection(pcConfig());
+    const tr = pc.addTransceiver(track, { direction: "sendonly" });
+    await pc.setLocalDescription(await pc.createOffer());
+    const name = "vox-" + Math.random().toString(36).slice(2, 10);
+    const r = await sfuFn(`sessions/${s.data.sessionId}/tracks/new`, {
+      sessionDescription: { type: "offer", sdp: pc.localDescription.sdp },
+      tracks: [{ location: "local", mid: tr.mid, trackName: name }],
+    });
+    if (!okRes(r) || !r.data.sessionDescription) throw new Error("sfu publish failed");
+    if (gen !== pub.gen) { try { pc.close(); } catch (e) {} return; }
+    await pc.setRemoteDescription(r.data.sessionDescription);
+    pub.pc = pc; pub.session = s.data.sessionId; pub.track = name;
+    // speech, not music: 40 kbps of Opus is already more than a voice needs
+    try {
+      const snd = tr.sender, prm = snd.getParameters();
+      if (!prm.encodings || !prm.encodings.length) prm.encodings = [{}];
+      prm.encodings[0].maxBitrate = 40000;
+      snd.setParameters(prm).catch(() => {});
+    } catch (e) {}
+    const settle = () => {
+      if (gen !== pub.gen) return;
+      const st = pc.connectionState;
+      if (st === "connected" && pub.state !== "live") {
+        pub.state = "live"; pub.fails = 0; pub.since = Date.now();
+        announce();
+      } else if (st === "failed" || st === "closed") {
+        fail(new Error("line dropped"));
+      }
+    };
+    pc.onconnectionstatechange = settle;
+    settle();
+    // a line that never connects must not sit in "connecting" forever
+    setTimeout(() => { if (gen === pub.gen && pub.state === "connecting") fail(new Error("line timeout")); }, 12000);
+  } catch (e) { fail(e); }
+}
+
+function dropSub(uid) {
+  const sub = subs.get(uid);
+  if (!sub) return;
+  subs.delete(uid);
+  try { if (sub.src) sub.src.disconnect(); } catch (e) {}
+  try { if (sub.el) { sub.el.pause(); sub.el.srcObject = null; } } catch (e) {}
+  try { if (sub.pc) { sub.pc.ontrack = sub.pc.onconnectionstatechange = null; sub.pc.close(); } } catch (e) {}
+}
+
+async function subscribe(uid, session, track) {
+  if (!rtcOK() || !uid || uid === myUid || !session || !track) return;
+  const now = Date.now();
+  let sub = subs.get(uid);
+  if (sub && sub.session === session) {
+    sub.seenAt = now;
+    if (sub.state !== "dead") return;                 // already pulling this line
+    if (now - sub.deadAt < 4000) return;              // just failed — give it a breath
+  }
+  const { ctx, master } = audioGraph();
+  if (!ctx) return;                                   // nobody has clicked in yet; the next announce retries
+  if (sub) dropSub(uid);
+  sub = { uid, session, track, pc: null, el: null, src: null, state: "connecting", seenAt: now, deadAt: 0 };
+  subs.set(uid, sub);
+  const mine = () => subs.get(uid) === sub;
+  const die = () => {
+    if (!mine()) return;
+    try { if (sub.src) sub.src.disconnect(); } catch (e) {}
+    try { if (sub.pc) { sub.pc.ontrack = sub.pc.onconnectionstatechange = null; sub.pc.close(); } } catch (e) {}
+    sub.pc = null; sub.src = null; sub.state = "dead"; sub.deadAt = Date.now();
+  };
+  try {
+    const s = await sfuFn("sessions/new");
+    if (!okRes(s) || !s.data.sessionId) throw new Error("sfu session failed");
+    if (!mine()) return;
+    const pc = new RTCPeerConnection(pcConfig());
+    sub.pc = pc;
+    pc.ontrack = (e) => {
+      if (!mine() || sub.src) return;
+      const stream = new MediaStream([e.track]);
+      /* Chrome will not pull a remote WebRTC stream that is ONLY wired into
+         Web Audio — the graph reads silence until some media element is also
+         holding it. So a muted element holds it, and the sound itself goes
+         through the same per-speaker chain the walkie used: the squawk box,
+         the bathroom send, the level tap that flaps their mouth. */
+      try {
+        const el = new Audio();
+        el.muted = true; el.srcObject = stream;
+        el.play().catch(() => {});
+        sub.el = el;
+      } catch (e2) {}
+      try {
+        let pl = players.get(uid);
+        if (!pl) { pl = makePlayer(ctx, master); players.set(uid, pl); }
+        sub.src = ctx.createMediaStreamSource(stream);
+        sub.src.connect(pl.inp);
+      } catch (e2) { die(); }
+    };
+    pc.onconnectionstatechange = () => {
+      if (!mine()) return;
+      const st = pc.connectionState;
+      if (st === "connected") sub.state = "live";
+      else if (st === "failed" || st === "closed") die();
+    };
+    const r = await sfuFn(`sessions/${s.data.sessionId}/tracks/new`, {
+      tracks: [{ location: "remote", sessionId: session, trackName: track }],
+    });
+    if (!okRes(r) || !r.data.sessionDescription) throw new Error("sfu pull failed");
+    if (!mine()) { try { pc.close(); } catch (e) {} return; }
+    await pc.setRemoteDescription(r.data.sessionDescription);       // an offer from the SFU
+    await pc.setLocalDescription(await pc.createAnswer());
+    if (r.data.requiresImmediateRenegotiation) {
+      await sfuFn(`sessions/${s.data.sessionId}/renegotiate`,
+        { sessionDescription: { type: "answer", sdp: pc.localDescription.sdp } }, "PUT");
+    }
+    setTimeout(() => { if (mine() && sub.state === "connecting") die(); }, 12000);
+  } catch (e) { die(); }
+}
+
+// once a second: say we're here, retry what fell over, let go of who left
+function lineTick() {
+  const now = Date.now();
+  if (micStream && mode !== "off" && pub.state === "idle") ensurePublished();
+  if (pub.state === "live") {
+    if (now - (pub.saidAt || 0) > 3000) { pub.saidAt = now; announce(); }
+  }
+  // a speaker we haven't heard announce in 12 s has gone (closed the tab,
+  // changed rooms, lost their line) — stop holding a connection open for them
+  for (const [uid, sub] of [...subs]) if (now - sub.seenAt > 12000) dropSub(uid);
+}
+
+// the mic follows the mode: a disabled track sends silence, costs nothing,
+// and comes back instantly — which is what makes push-to-talk feel live
+function applyMicGate() {
+  if (!micStream) return;
+  const on = mode !== "off";
+  for (const t of micStream.getAudioTracks()) { try { t.enabled = on; } catch (e) {} }
+}
+
 export const voice = {
-  init(uid, send) { myUid = uid; sendFn = send; },
-  supported: () => !!(navigator.mediaDevices && window.MediaRecorder && pickMime()),
+  /* `line` is how the live transport reaches the world: the SFU broker, a way
+     to make a small announcement to the room, and optional TURN servers. Left
+     out (or with no backend behind it) everything falls back to the walkie. */
+  init(uid, send, line = null) {
+    myUid = uid; sendFn = send;
+    if (line) { sfuFn = line.sfu || null; signalFn = line.signal || null; iceFn = line.ice || null; }
+    if (!lineTimer) lineTimer = setInterval(lineTick, 1000);
+    // tell the room the line is closing, so nobody holds it open for 12 s
+    addEventListener("pagehide", () => dropPub(true));
+  },
+  supported: () => !!(navigator.mediaDevices &&
+    (typeof RTCPeerConnection !== "undefined" || (window.MediaRecorder && pickMime()))),
+  // a "vox" announcement from someone in the room: pull their line
+  handleSignal(p) {
+    if (!p || p.uid === myUid) return;
+    if (p.kind === "vox") subscribe(p.uid, p.session, p.track);
+    else if (p.kind === "vox-off") { const sub = subs.get(p.uid); if (sub && (!p.session || sub.session === p.session)) dropSub(p.uid); }
+  },
+  // who is actually in the room with you right now. anyone else's line is let
+  // go at once (they changed rooms or left); a NEW face gets told about ours.
+  setPeers(uids) {
+    const here = new Set(uids);
+    for (const uid of [...subs.keys()]) if (!here.has(uid)) dropSub(uid);
+    pub.saidAt = 0;                       // announce on the next tick
+  },
+  /* changing presence channels (in or out of the venue). Call it BEFORE the
+     switch: the room you are leaving is told your line is gone, and everyone
+     you were hearing is dropped. The room you arrive in learns about you on
+     the next announce — the line itself never has to be rebuilt. */
+  leaveSpace() {
+    if (pub.session && signalFn) { try { signalFn({ kind: "vox-off", uid: myUid, session: pub.session }); } catch (e) {} }
+    for (const uid of [...subs.keys()]) dropSub(uid);
+    pub.saidAt = 0;
+  },
+  // what the diagnostics readout shows — the only way to see any of this from
+  // inside a headset
+  lineStats: () => ({
+    mode, transport: pub.state === "live" ? "live" : (walkieOn ? "walkie" : "idle"),
+    pub: pub.state, wanted: lineWanted,
+    hearing: [...subs.values()].map((x) => ({ uid: x.uid, state: x.state })),
+  }),
+  _forceWalkie() { lineWanted = false; dropPub(true); for (const uid of [...subs.keys()]) dropSub(uid); },
   mode: () => mode,
   isOn: () => mode !== "off",
   // how many chunks the anti-feedback duck has swallowed. main.js watches this
   // to tell you your speaker is looping back into your mic.
   suppressedCount: () => suppressed,
   transportStats: () => ({ sent: sentChunks, failed: sendFailures }),
-  setArenaFx(on) { arenaFx = !!on; },
+  setArenaFx(on) {
+    arenaFx = !!on;
+    const { ctx } = audioGraph();
+    for (const pl of players.values()) {
+      const t = ctx ? ctx.currentTime : 0;
+      try { pl.dryGate.gain.setTargetAtTime(arenaFx ? 0 : 1, t, 0.05); pl.fxGate.gain.setTargetAtTime(arenaFx ? 1 : 0, t, 0.05); } catch (e) {}
+    }
+  },
   /* main.js knows where everyone is standing; it tells us, per uid, per frame.
      `send` is the node ambience hands back for its tiled-room convolver — we
      take it as an argument so voice.js never has to import the audio room. */
@@ -386,7 +656,17 @@ export const voice = {
     if (!pl || !send) return;
     if (!pl.bathOn) { try { pl.bath.connect(send); pl.bathOn = true; } catch (e) { return; } }
     const g = pl.bath.gain;
-    if (Math.abs(g.value - wet) > 0.01) g.setTargetAtTime(wet, ctx ? ctx.currentTime : 0, 0.12);
+    /* THIS LINE FROZE THE WORLD. It used to read `ctx.currentTime` — and no
+       `ctx` exists in this scope, only inside the functions that asked
+       audioGraph() for one. It is only evaluated when the wet level actually
+       has to move, i.e. the first frame somebody who has spoken is standing
+       on the tile, so it hid. Then it threw from inside the animation
+       callback every frame, and three.js re-arms its loop AFTER the callback
+       returns: the room never drew again. bathloop.js is the proof. */
+    if (pl.bathWet === wet) return;
+    pl.bathWet = wet;
+    const { ctx } = audioGraph();
+    try { g.setTargetAtTime(wet, ctx ? ctx.currentTime : 0, 0.12); } catch (e) {}
   },
   setInClub(on) {
     inClubFlag = !!on;
@@ -550,14 +830,20 @@ export const voice = {
   async startTalk(open = false) {
     if (!this.supported()) return false;
     if (!(await ensureMic())) return false;
-    const was = mode;
     mode = open ? "open" : "ptt";
-    if (was === "off") recordLoop();
+    applyMicGate();
+    /* bring the line up in the background, and let the walkie carry the first
+       second or two while it connects. Once the line is live the chunk loop
+       stands down by itself and never starts again — the line stays up
+       between presses, so the NEXT time you talk there is nothing to wait for. */
+    ensurePublished();
+    startWalkie();
     return true;
   },
   leaveOpen() { if (mode !== "off") mode = "open"; },
   stopTalk() {
     mode = "off";
+    applyMicGate();          // the line stays up, the mic goes silent on it
     try { if (recorder && recorder.state !== "inactive") recorder.stop(); } catch (e) {}
     recorder = null;
   },
@@ -566,7 +852,12 @@ export const voice = {
   async handleChunk(p) {
     if (!p || !p.data || p.uid === myUid) return;
     if (p.dj && !inClubFlag) return;       // the set only plays inside the club
-    if (!p.dj && inClubFlag) return;       // and the venue is sealed: no walkie-talkie crosses the door, only the set + chat
+    /* (the venue used to drop every voice chunk here — "sealed: only the set
+       and chat". Two people standing in it together could not hear each
+       other, which is not what a room is. It rides its own presence channel,
+       so who hears whom is already settled by who is actually in there.) */
+    // we already have this person's live line: their walkie is an echo of it
+    if (!p.dj) { const sub = subs.get(p.uid); if (sub && sub.state === "live") return; }
     const { ctx, master } = audioGraph();
     if (!ctx) return;
     if (p.dj) {
@@ -599,7 +890,13 @@ export const voice = {
     if (!pl) { pl = makePlayer(ctx, master); players.set(p.uid, pl); }
     const src = ctx.createBufferSource();
     src.buffer = audio;
-    src.connect(arenaFx ? pl.fxIn : pl.dryIn);
+    src.connect(pl.inp);
+    /* the playhead can only ever slip LATER: three chunks landing together
+       after a network stall queue up end to end and the speaker stays that
+       far behind for as long as they keep talking. If we have drifted more
+       than a chunk and a half behind real time, drop back to now — a small
+       skip once is better than a growing delay for the rest of the sentence. */
+    if (pl.playhead - ctx.currentTime > 0.9) pl.playhead = 0;
     const t = Math.max(ctx.currentTime + 0.08, pl.playhead);
     src.start(t);
     pl.playhead = t + audio.duration - 0.015;   // tiny overlap hides the seams
