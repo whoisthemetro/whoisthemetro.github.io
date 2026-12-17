@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Metro · creative technologist</title>
+<meta name="description" content="Metro (whoistheMETRO) makes records, AI music videos and software in Los Angeles. Videos, tools and sites, in one place.">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="icon" href="/assets/img/favicon.png">
+<link rel="canonical" href="https://whoisthemetro.com/work/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Metro · creative technologist">
+<meta property="og:description" content="Records, AI music videos and software, made in Los Angeles.">
+<meta property="og:url" content="https://whoisthemetro.com/work/">
+<meta property="og:image" content="https://whoisthemetro.com/work/img/woman-hero.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<style>html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+/* Layout: one column, one module repeated. Every project is the same 16:10 frame at the same width, with the title bottom-left under it and the words bottom-right. Nothing alternates. */
+:root{
+  color-scheme:dark;
+  --black:#0a0a0a;
+  --frame:#141414;
+  --rule:#2b2b2b;
+  --white:#f4f4f2;
+  --grey:#9a9a96;
+  --red:#ff2d2d;        /* the red from the mix and master site and Simple Saints */
+  --display:"Bebas Neue","Arial Narrow",Impact,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+  --w:1080px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+html,body{overflow-x:clip}
+body{background:var(--black);color:var(--white);font-family:var(--mono);font-size:16px;line-height:1.6;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+a:focus-visible,button:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+.wrap{max-width:calc(var(--w) + 40px);margin:0 auto;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--black)}
+.bar{position:fixed;left:0;top:env(safe-area-inset-top,0px);height:3px;width:100%;transform-origin:0 50%;transform:scaleX(0);background:var(--red);z-index:30}
+nav{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--black);border-bottom:1px solid var(--rule)}
+nav .wrap{display:flex;align-items:center;height:52px;gap:16px}
+.brand{font-family:var(--display);font-size:26px;letter-spacing:.04em;text-decoration:none;line-height:1}
+.tabs{display:flex;margin-left:auto;gap:22px;overflow-x:auto;scrollbar-width:none;min-width:0}
+.tabs::-webkit-scrollbar{display:none}
+.tabs a{font-size:12px;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;color:var(--red);white-space:nowrap;padding:6px 0;border-bottom:2px solid transparent}
+.tabs a.on,.tabs a:hover{color:var(--white);border-color:var(--red)}
+
+h1,h2,h3{font-family:var(--display);font-weight:400;text-transform:uppercase;margin:0;line-height:.86;letter-spacing:.01em}
+.hero{padding-block:clamp(48px,9vw,110px) clamp(48px,8vw,96px)}
+.prompt{color:var(--red);font-size:14px}
+.prompt b{color:var(--white);font-weight:400}
+.hero h1{font-size:clamp(110px,27vw,360px);margin:6px 0 0 -.03em}
+.hero p{font-size:clamp(17px,2vw,22px);line-height:1.5;max-width:30em;margin:22px 0 0}
+.hero p+p{color:var(--grey);font-size:16px;margin-top:14px}
+
+.sec{padding-block:clamp(56px,9vw,120px) 0;border-top:1px solid var(--rule)}
+.sec>.prompt{display:block}
+.sec>h2{font-size:clamp(84px,17vw,230px);margin:4px 0 0 -.02em;transform-origin:0 100%;will-change:transform}
+
+/* the one module */
+.mod{padding-block:clamp(40px,6vw,80px) 0}
+.plate{display:block;position:relative;aspect-ratio:16/10;width:100%;background:var(--frame);border:1px solid var(--rule);overflow:hidden;text-decoration:none;transform-origin:50% 100%;will-change:transform}
+.plate.second{margin-top:20px}
+.plate.wide{aspect-ratio:2560/1080}
+.plate.wide video{position:absolute;inset:0;width:100%;height:100%;display:block;background:#000}
+.reels{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;padding-top:clamp(40px,6vw,80px)}
+.reel{margin:0;min-width:0}
+.reel video{display:block;width:100%;aspect-ratio:9/16;background:#000;border:1px solid var(--rule)}
+.reel figcaption{padding-top:12px;font-size:14.5px;color:var(--grey);line-height:1.45}
+.reel figcaption b{display:block;font-family:var(--display);font-weight:400;font-size:34px;line-height:1;color:var(--white);text-transform:uppercase;margin-bottom:6px}
+@media (max-width:760px){.reels{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}}
+.plate.clip img.bg{filter:blur(18px) brightness(.45);transform:scale(1.1)}
+.plate.clip video{position:absolute;top:0;bottom:0;left:50%;transform:translateX(-50%);height:100%;aspect-ratio:9/16;background:#000;display:block}
+.plate.pano{aspect-ratio:2000/778}
+.plate img.mid{object-position:50% 50%}
+.stills{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-top:20px}
+@media (max-width:760px){.stills{grid-template-columns:1fr}}
+.plate img.px{image-rendering:pixelated}
+.plate img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 0;display:block}
+.plate.type{display:grid;place-items:center;text-align:center;padding:6%}
+.plate.type span{font-family:var(--display);text-transform:uppercase;font-size:clamp(44px,10.5vw,150px);line-height:.86}
+.plate.type em{font-style:normal;color:var(--red)}
+.plate .go{position:absolute;left:0;bottom:0;display:flex;align-items:center;gap:10px;background:var(--red);color:var(--black);font-weight:600;font-size:13px;letter-spacing:.1em;text-transform:uppercase;padding:10px 16px}
+.plate .go::before{content:"";border-left:10px solid var(--black);border-block:6px solid transparent}
+a.plate:hover{border-color:var(--red)}
+.words{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(16px,4vw,56px);align-items:start;padding-top:22px}
+.words h3{font-size:clamp(46px,6.4vw,84px)}
+.words p{margin:0 0 12px;max-width:36em}
+.words p:last-child{margin-bottom:0}
+.words a{color:var(--red);text-underline-offset:3px}
+
+/* equal tiles */
+.tiles{display:grid;gap:20px;padding-block:clamp(40px,6vw,80px) 0}
+.tiles.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.tiles.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tile{display:flex;flex-direction:column;min-width:0;border:1px solid var(--rule);background:var(--frame);padding:22px;text-decoration:none}
+.tile h3{font-size:44px;margin-bottom:10px}
+.tile p{margin:0;color:#d5d5d1;font-size:15px}
+a.tile:hover{border-color:var(--red)}
+a.tile h3::after{content:" \25B6";color:var(--red);font-size:.5em;vertical-align:.25em}
+a.tile p{color:var(--grey)}
+
+.steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;list-style:none;margin:clamp(40px,6vw,80px) 0 0;padding:0;border:1px solid var(--rule);counter-reset:n}
+.steps li{counter-increment:n;padding:18px 16px 20px;border-left:1px solid var(--rule);min-width:0;font-size:14.5px;line-height:1.45}
+.steps li:first-child{border-left:0}
+.steps li::before{content:counter(n);display:block;font-family:var(--display);font-size:44px;line-height:1;color:var(--red);margin-bottom:8px}
+
+.me{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(16px,4vw,56px);padding-block:clamp(40px,6vw,80px) 0}
+.me h3{font-size:clamp(46px,6.4vw,84px)}
+.me p{margin:0 0 14px;max-width:36em}
+.end{padding-block:clamp(70px,11vw,150px)}
+.end h2{font-size:clamp(70px,14vw,190px);margin-left:-.02em}
+.end h2 em{font-style:normal;color:var(--red)}
+.reach{display:flex;flex-wrap:wrap;gap:12px;margin-top:26px;align-items:stretch}
+.addr,.pill{font-family:var(--mono);font-size:15px;border:1px solid var(--rule);padding:12px 18px;background:var(--frame);color:var(--white);text-decoration:none}
+.addr{user-select:all}
+button.pill{cursor:pointer}
+.pill:hover{border-color:var(--red)}
+footer{border-top:1px solid var(--rule);padding-block:20px 32px;color:var(--grey);font-size:13px}
+
+@media (max-width:760px){
+  .tabs{gap:14px}
+  .words,.me{grid-template-columns:1fr;gap:10px}
+  .tiles.three,.tiles.two{grid-template-columns:1fr}
+  .steps{grid-template-columns:1fr}
+  .steps li{border-left:0;border-top:1px solid var(--rule);display:grid;grid-template-columns:40px 1fr;align-items:center}
+  .steps li:first-child{border-top:0}
+  .steps li::before{margin:0}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.plate,.sec>h2{transform:none!important}}
+</style>
+
+</head>
+<body>
+<div class="bar" id="bar"></div>
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#top">METRO</a>
+    <div class="tabs" id="tabs">
+      <a href="#videos">Videos</a>
+      <a href="#tools">Tools</a>
+      <a href="#sites">Sites</a>
+      <a href="#me">Me</a>
+      <a href="#contact">Contact</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero wrap" id="top">
+  <div class="prompt">guest@metro:~$ <b>whoami</b></div>
+  <h1>Metro</h1>
+  <p>I make records, music videos and software. I'm in Los Angeles.</p>
+  <p>I've been in studios for 20 years. Now I use AI to make the videos and build the tools I always wanted. This is what I've made so far.</p>
+</header>
+
+<!-- VIDEOS -->
+<section class="sec wrap" id="videos">
+  <span class="prompt">guest@metro:~$ <b>cd videos</b></span>
+  <h2>Videos</h2>
+
+  <div class="mod">
+    <div class="plate wide"><video controls playsinline preload="none" poster="img/woman-hero.jpg" src="media/woman.mp4" aria-label="WOMAN, the full music video"></video></div>
+    <div class="stills">
+      <div class="plate"><img class="mid" src="img/woman-1.jpg" alt="She stands in a round pod lounge under a striped amber lamp."></div>
+      <div class="plate"><img class="mid" src="img/woman-2.jpg" alt="A child sits before a wall of glowing vintage TVs showing her."></div>
+      <div class="plate"><img class="mid" src="img/woman-3.jpg" alt="A string octet in white spacesuits plays by the pool at night."></div>
+    </div>
+    <div class="words">
+      <h3>WOMAN</h3>
+      <div>
+        <p>A three minute music video for Aurelia featuring Tora Woloshin. Made with AI. No shoot, no crew.</p>
+        <p>I produced the record with Aurelia, and I mixed and mastered it. We directed the video together. I built every shot and edited it. 82 shots, in 14 working days.</p>
+        <p>She's the same woman in every frame. That's the hard part with AI video, and it's the part I'm good at.</p>
+        <p><a href="https://www.youtube.com/watch?v=9dswZGeSMWI" target="_blank" rel="noopener">It's on YouTube too.</a></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="mod">
+    <div class="plate clip"><img class="bg" src="img/diner.jpg" alt="" aria-hidden="true"><video controls playsinline preload="metadata" poster="img/diner-poster.jpg" src="media/toras-diner.mp4" aria-label="Tora's Diner, a vertical AI video with the two artists in a pink retro diner"></video></div>
+    <div class="words">
+      <h3>Artist videos</h3>
+      <div>
+        <p>I keep making short videos for the artists I mix and master.</p>
+        <p>It's the same AI character every time, so it looks like one artist and not a pile of random clips. Nobody has to book a shoot.</p>
+        <p>I can also swap one person in a scene and leave everything else alone.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="reels">
+    <figure class="reel"><video controls playsinline preload="none" poster="img/jungle-chase.jpg" src="media/jungle-chase.mp4" aria-label="Jungle Chase"></video><figcaption><b>Jungle Chase</b>She swings through a jungle with a giant ape on her heels.</figcaption></figure>
+    <figure class="reel"><video controls playsinline preload="none" poster="img/late-night-show.jpg" src="media/late-night-show.mp4" aria-label="Late Night Show"></video><figcaption><b>Late Night Show</b>A retro future talk show. She walks out, sits down, works the crowd.</figcaption></figure>
+    <figure class="reel"><video controls playsinline preload="none" poster="img/samurai-plane.jpg" src="media/samurai-plane.mp4" aria-label="Samurai Plane"></video><figcaption><b>Samurai Plane</b>She flies a small plane through a neon city with a katana on her back.</figcaption></figure>
+    <figure class="reel"><video controls playsinline preload="none" poster="img/vegas.jpg" src="media/vegas.mp4" aria-label="Vegas"></video><figcaption><b>Vegas</b>A drive into the desert at sunset, Las Vegas ahead.</figcaption></figure>
+  </div>
+
+  <div class="tiles three">
+    <a class="tile" href="https://www.youtube.com/watch?v=CD0EiOAq9sI" target="_blank" rel="noopener"><h3>AI reel 1</h3><p>Opens on YouTube</p></a>
+    <a class="tile" href="https://www.youtube.com/playlist?list=PLDiH9JfOvjjo6tYnql7YWzvsn8Ofg3h7A" target="_blank" rel="noopener"><h3>3D music videos</h3><p>34 videos for Business Trip. Opens on YouTube</p></a>
+    <a class="tile" href="https://youtu.be/kX-A_iEj7kI" target="_blank" rel="noopener"><h3>3D reel</h3><p>Opens on YouTube</p></a>
+  </div>
+</section>
+
+<!-- TOOLS -->
+<section class="sec wrap" id="tools">
+  <span class="prompt">guest@metro:~$ <b>cd tools</b></span>
+  <h2>Tools</h2>
+
+  <ol class="steps">
+    <li>Something bugs me in a session.</li>
+    <li>I talk through what I want instead.</li>
+    <li>I have AI build it.</li>
+    <li>I use it on a real job.</li>
+    <li>I fix whatever breaks.</li>
+  </ol>
+
+  <div class="mod">
+    <div class="plate"><img src="img/daw-main.jpg" alt="Metro DAW: transport and song sections across the top, a large EQ curve on the vocal channel, and a row of channel strips for kick, snare, hats, toms, bass and guitars below." width="1600" height="1000"></div>
+    <div class="plate second pano"><img src="img/daw-wide.jpg" alt="The whole Metro DAW window: dozens of channel strips across the screen, group buses and effect returns on the right, and the master fader at the far right." width="2000" height="778"></div>
+    <div class="words">
+      <h3>Metro DAW</h3>
+      <div>
+        <p>I made my own DAW. I solved some problems that bugged me for years, and I added features that don't exist in any other DAW.</p>
+        <p>It makes mixing fun. It makes it exciting.</p>
+        <p>I think we lost something trying to make everything crystal clear. A good rough mix has a vibe. It has character and warmth.</p>
+        <p>I like things clear, with space. But I like a little grit and an edge too, almost like tape. That works in any genre.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="mod">
+    <div class="plate"><img src="img/saints.jpg" alt="Simple Saints in a browser: a drum grid with red steps, a mixer and a synth panel." width="1600" height="1000"></div>
+    <div class="words">
+      <h3>Simple Saints</h3>
+      <div>
+        <p>My bandmate is on a PC. I'm on a Mac. Neither of us wanted to learn the other guy's software.</p>
+        <p>So I made a writing tool that runs in a browser. You open it and start writing. Our own drums, our own synths.</p>
+        <p>Nobody sends files back and forth.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="mod">
+    <a class="plate" href="https://learn-to-patch.vercel.app" target="_blank" rel="noopener"><img src="img/patch1.jpg" alt="Learn to Patch, level 1 of 16, Make a sound: a red cable runs from the oscillator to the output module, and the puzzle card says Solved, listen to it." width="1600" height="1000"><b class="go">Play it</b></a>
+    <div class="words">
+      <h3>Learn to Patch</h3>
+      <div>
+        <p>Modular synths look scary. This is a game that teaches you how to patch one.</p>
+        <p>You drag a cable. If it's right, you hear it. If it's wrong, it tells you why.</p>
+        <p>16 levels. By the end you've built a drum machine.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="mod">
+    <a class="plate" href="https://kd-beat-pad.vercel.app" target="_blank" rel="noopener"><img src="img/kd-circle-hd.jpg" alt="The beat pad's visualizer: four glowing cartoon drummers sitting around a campfire, each playing a different hand drum, with colored light beams behind them." width="1600" height="1000"><b class="go">Play it</b></a>
+    <div class="plate second"><img src="img/kd-hd.jpg" alt="KD's beat pad: four hand-drawn columns of drum pads labeled Udu, Wavedrum, Cajon and Dumbek, with a pattern programmed on the step grid." width="1600" height="1000"></div>
+    <div class="words">
+      <h3>KD's beat pad</h3>
+      <div>
+        <p>A drum machine I built for KD. It runs in a browser. Nothing to install, no account. Open it on your phone and start tapping.</p>
+        <p>It's built around four hand drums: udu, wavedrum, cajon and dumbek. Every pad is a real recording. Tap them live or program a pattern.</p>
+        <p>Hit the visualizer and four players sit around a campfire. Each one only hits their drum when their part plays.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="tiles two">
+    <div class="tile"><h3>Metrify</h3><p>Clients send me messy sessions. I drop one in and it comes back organized and ready to mix.</p></div>
+    <div class="tile"><h3>Command Center</h3><p>One screen that runs my business. Files, image generation, music, social posts and analytics.</p></div>
+    <div class="tile"><h3>Mettybox</h3><p>My own Dropbox. It runs on a Mac in my studio, and clients send me big sessions through it.</p></div>
+    <div class="tile"><h3>Whisker Flow</h3><p>Hold a key, talk, let go. The words show up wherever I'm typing. It all stays on my Mac.</p></div>
+  </div>
+</section>
+
+<!-- SITES -->
+<section class="sec wrap" id="sites">
+  <span class="prompt">guest@metro:~$ <b>cd sites</b></span>
+  <h2>Sites</h2>
+
+  <div class="mod">
+    <a class="plate" href="https://whoisthemetro.com/" target="_blank" rel="noopener"><img src="img/home.jpg" alt="The whoistheMETRO home page, laid out like a fighting game stage select screen." width="1600" height="1000"><b class="go">Go to the site</b></a>
+    <div class="words">
+      <h3>The Metro</h3>
+      <div>
+        <p>My website is a room you walk around in. It's my studio, in 3D.</p>
+        <p>Leave a note on the wall. If somebody else is in there, you can see them, talk to them and play the arcade games against them.</p>
+        <p>It works on a phone, on a laptop and in a VR headset.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="mod">
+    <a class="plate" href="https://whoisthemetro.com/mixandmaster/" target="_blank" rel="noopener"><img src="img/mix.jpg" alt="The mix and master site: huge METRO MIXING and MASTERING type behind a spinning silver record." width="1600" height="1000"><b class="go">Go to the site</b></a>
+    <div class="words">
+      <h3>Mix and master</h3>
+      <div>
+        <p>This is where I book mixing and mastering work.</p>
+        <p>Every album cover on it plays the record I worked on. You hear the work before you read a word.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="mod">
+    <a class="plate" href="https://whoisthemetro.com/song-ideas/" target="_blank" rel="noopener"><img src="img/songs.jpg" alt="The Song Ideas player: a waveform and transport buttons floating in a star field." width="1600" height="1000"><b class="go">Go to the site</b></a>
+    <div class="words">
+      <h3>Song Ideas</h3>
+      <div>
+        <p>A player for songs I'm still working on. I send a link and people hear the latest version.</p>
+        <p>I also built the official site for <a href="https://aureliacosta.com/" target="_blank" rel="noopener">Aurelia De La Costa</a>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ME -->
+<section class="sec wrap" id="me">
+  <span class="prompt">guest@metro:~$ <b>cat about.txt</b></span>
+  <h2>Me</h2>
+  <div class="me">
+    <h3>How I got here</h3>
+    <div>
+      <p>I started recording my own songs at 14 and taught myself everything after that. Drums, guitar, bass, synths, mixing.</p>
+      <p>I've spent 20 plus years producing, engineering and mixing records.</p>
+      <p>I did tech support at Universal Audio, Native Instruments and Slate Digital. So I know how creative software breaks, and I know how to explain it to the person using it.</p>
+    </div>
+  </div>
+  <div class="me">
+    <h3>How I work</h3>
+    <div>
+      <p>I don't write code from scratch. I tell AI exactly what to build, then I test it on real sessions until it holds up.</p>
+      <p>I can take an idea from a voice memo to a finished thing. A song, a video or an app. I don't need to hand it off in between.</p>
+    </div>
+  </div>
+</section>
+
+<section class="end wrap" id="contact">
+  <div class="prompt">guest@metro:~$ <b>say hi</b></div>
+  <h2>Want to know <em>more?</em></h2>
+  <div class="reach">
+    <span class="addr" id="addr">whoisthemetro@gmail.com</span>
+    <button class="pill" id="copy" type="button">Copy email</button>
+    <a class="pill" href="https://instagram.com/whoisthemetro" target="_blank" rel="noopener">@whoisthemetro</a>
+  </div>
+</section>
+
+<footer><div class="wrap">Metro. Los Angeles.</div></footer>
+
+<script>
+(function(){
+  var bar=document.getElementById('bar');
+  var plates=[].slice.call(document.querySelectorAll('.plate'));
+  var heads=[].slice.call(document.querySelectorAll('.sec>h2'));
+  var tabs=[].slice.call(document.querySelectorAll('#tabs a'));
+  var secs=tabs.map(function(a){return document.querySelector(a.getAttribute('href'))});
+  var still=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var ticking=false;
+  function clamp(v){return v<0?0:v>1?1:v}
+  function frame(){
+    ticking=false;
+    var vh=window.innerHeight, max=document.documentElement.scrollHeight-vh;
+    bar.style.transform='scaleX('+(max>0?clamp(window.scrollY/max):0)+')';
+    if(!still){
+      plates.forEach(function(el){
+        var r=el.getBoundingClientRect();
+        var p=clamp((vh-r.top)/(vh*0.75));   // 0 entering, 1 settled
+        el.style.transform='scale('+(0.86+p*0.14).toFixed(3)+')';
+      });
+      heads.forEach(function(el){
+        var r=el.getBoundingClientRect();
+        var p=clamp((vh-r.top)/(vh*0.8));
+        el.style.transform='scale('+(0.7+p*0.3).toFixed(3)+')';
+      });
+    }
+    var cur=-1;
+    secs.forEach(function(s,i){if(s&&s.getBoundingClientRect().top<vh*0.4)cur=i});
+    tabs.forEach(function(a,i){a.classList.toggle('on',i===cur)});
+  }
+  function onScroll(){if(!ticking){ticking=true;requestAnimationFrame(frame)}}
+  window.addEventListener('scroll',onScroll,{passive:true});
+  window.addEventListener('resize',onScroll);
+  frame();
+  var btn=document.getElementById('copy'), addr=document.getElementById('addr');
+  btn.addEventListener('click',function(){
+    function done(){btn.textContent='Copied';setTimeout(function(){btn.textContent='Copy email'},1600)}
+    function select(){var r=document.createRange();r.selectNodeContents(addr);var s=getSelection();s.removeAllRanges();s.addRange(r)}
+    try{navigator.clipboard.writeText(addr.textContent).then(done,select)}catch(e){select()}
+  });
+})();
+</script>
+
+</body>
+</html>

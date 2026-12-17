@@ -4,6 +4,16 @@ what changed in the room, newest first. every push to main goes
 straight to whoisthemetro.com, so each line here shipped the day
 it says it did.
 
+## 2026-12-17 — /work/: the showcase page
+
+A one-page portfolio for creative tech and AI roles, at `/work/`. Black page,
+big condensed type, red accent, the `guest@metro` prompt from the world's door.
+Three chapters, Videos, Tools and Sites, each project in the same 16:10 frame
+with a few plain sentences under it. The WOMAN music video, the Tora's Diner
+clip and four Higgsfield shorts play right on the page (web copies in
+`work/media/`, ~56 MB all in). Stills and screenshots in `work/img/`. Plain
+static HTML, nothing shared with the world's JS. Added to sitemap.xml.
+
 ## 2026-12-16 — /box: Mettybox through github.io while the domain is down
 
 whoisthemetro.com lapsed, so box.whoisthemetro.com stopped reaching the Mac.
