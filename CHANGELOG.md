@@ -4,6 +4,15 @@ what changed in the room, newest first. every push to main goes
 straight to whoisthemetro.com, so each line here shipped the day
 it says it did.
 
+## 2026-12-16 — /box: Mettybox through github.io while the domain is down
+
+whoisthemetro.com lapsed, so box.whoisthemetro.com stopped reaching the Mac.
+`/box/` forwards to Mettybox's backup Cloudflare quick tunnel: the Mac writes
+the tunnel's current address to `box/where.json` whenever it restarts
+(Mettybox repo, `scripts/quicktunnel.sh`), and `box/go.js` reads it.
+`/box/<anything>` (share links, `/box/submit`) reaches the same path on the
+Mac through the new root `404.html`, which only forwards `/box/` paths.
+
 ## 2026-12-04 — the first two-person headset session, and everything it broke
 
 Metro and a friend spent an evening in the room on Quest 3s and came back with
