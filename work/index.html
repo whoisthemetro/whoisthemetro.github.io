@@ -66,6 +66,8 @@ h1,h2,h3{font-family:var(--display);font-weight:400;text-transform:uppercase;mar
 .plate.second{margin-top:20px}
 .plate.wide{aspect-ratio:2560/1080}
 .plate.wide video{position:absolute;inset:0;width:100%;height:100%;display:block;background:#000}
+.plate.yt{aspect-ratio:16/9}
+.plate.yt iframe,.plate.yt video{position:absolute;inset:0;width:100%;height:100%;display:block;border:0;background:#000}
 .reels{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;padding-top:clamp(40px,6vw,80px)}
 .reel{margin:0;min-width:0}
 .reel video{display:block;width:100%;aspect-ratio:9/16;background:#000;border:1px solid var(--rule)}
@@ -187,6 +189,28 @@ footer{border-top:1px solid var(--rule);padding-block:20px 32px;color:var(--grey
         <p>I keep making short videos for the artists I mix and master.</p>
         <p>It's the same AI character every time, so it looks like one artist and not a pile of random clips. Nobody has to book a shoot.</p>
         <p>I can also swap one person in a scene and leave everything else alone.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="mod">
+    <div class="plate yt"><video controls playsinline preload="none" poster="img/double-rainbows.jpg" src="media/double-rainbows.mp4" aria-label="Double Rainbows, a music video for Tommy and Brenda Osuna"></video></div>
+    <div class="words">
+      <h3>Double Rainbows</h3>
+      <div>
+        <p>A music video for Tommy and Brenda Osuna, for their song "Double Rainbows".</p>
+        <p>I cut it with an editing system I built. It syncs the angles, lines them up and builds the first cut. Then I dial the cut in by hand.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="mod">
+    <div class="plate yt"><iframe src="https://www.youtube-nocookie.com/embed/p7DSNn3cN48" title="Terraform Jam 10, full live session" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+    <div class="words">
+      <h3>Terraform Jam</h3>
+      <div>
+        <p>A long-form live jam, edited with the same system.</p>
+        <p><a href="https://youtu.be/p7DSNn3cN48" target="_blank" rel="noopener">It's on YouTube too.</a></p>
       </div>
     </div>
   </div>
