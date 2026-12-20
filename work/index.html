@@ -66,6 +66,15 @@ h1,h2,h3{font-family:var(--display);font-weight:400;text-transform:uppercase;mar
 .plate.second{margin-top:20px}
 .plate.wide{aspect-ratio:2560/1080}
 .plate.wide video{position:absolute;inset:0;width:100%;height:100%;display:block;background:#000}
+.ytgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;padding-top:clamp(28px,4vw,48px)}
+@media (max-width:760px){.ytgrid{grid-template-columns:1fr}}
+.ytc{margin:0;min-width:0}
+.ytp{position:relative;display:block;width:100%;aspect-ratio:16/9;padding:0;border:1px solid var(--rule);background:#000;cursor:pointer;overflow:hidden}
+.ytp img,.ytp iframe{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border:0;display:block}
+.ytp span{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:56px;height:56px;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;padding-left:4px}
+.ytp:hover span,.ytp:focus-visible span{background:var(--red)}
+.ytc figcaption{padding-top:12px;font-size:14.5px;color:var(--grey);line-height:1.45}
+.ytc figcaption b{display:block;font-family:var(--display);font-weight:400;font-size:30px;line-height:1;color:var(--white);text-transform:uppercase;margin-bottom:6px}
 .plate.yt{aspect-ratio:16/9}
 .plate.yt iframe,.plate.yt video{position:absolute;inset:0;width:100%;height:100%;display:block;border:0;background:#000}
 .reels{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;padding-top:clamp(40px,6vw,80px)}
@@ -224,6 +233,27 @@ footer{border-top:1px solid var(--rule);padding-block:20px 32px;color:var(--grey
         <p><a href="https://youtube.com/playlist?list=PLDiH9JfOvjjo6tYnql7YWzvsn8Ofg3h7A" target="_blank" rel="noopener">It's on YouTube too.</a></p>
       </div>
     </div>
+  </div>
+
+  <div class="mod">
+    <div class="words">
+      <h3>3D / Unreal Engine</h3>
+      <div>
+        <p>More of my 3D work: music videos, cinematic visualization, real-time worlds in Unreal Engine, virtual production and motion capture tests.</p>
+        <p>Click a poster to play it. <a href="https://whoisthemetro.com/3D/" target="_blank" rel="noopener">The full 3D portfolio is here.</a></p>
+      </div>
+    </div>
+  </div>
+  <div class="ytgrid">
+    <figure class="ytc"><button type="button" class="ytp" data-yt="WXNzqT4I7S0" aria-label="Play: Ridin' Through the City"><img loading="lazy" decoding="async" alt="" src="https://i.ytimg.com/vi/WXNzqT4I7S0/hqdefault.jpg"><span>&#9654;</span></button><figcaption><b>Ridin' Through the City</b>Music video for Business Trip.</figcaption></figure>
+    <figure class="ytc"><button type="button" class="ytp" data-yt="EFV1szOR3xk" aria-label="Play: Portfolio Video 01"><img loading="lazy" decoding="async" alt="" src="https://i.ytimg.com/vi/EFV1szOR3xk/hqdefault.jpg"><span>&#9654;</span></button><figcaption><b>Portfolio Video 01</b>Cinematic visualization.</figcaption></figure>
+    <figure class="ytc"><button type="button" class="ytp" data-yt="trVGDbTFHkg" aria-label="Play: Portfolio Video 02"><img loading="lazy" decoding="async" alt="" src="https://i.ytimg.com/vi/trVGDbTFHkg/hqdefault.jpg"><span>&#9654;</span></button><figcaption><b>Portfolio Video 02</b>Cinematic visualization.</figcaption></figure>
+    <figure class="ytc"><button type="button" class="ytp" data-yt="V8unPBpvF_c" aria-label="Play: Portfolio Video 03"><img loading="lazy" decoding="async" alt="" src="https://i.ytimg.com/vi/V8unPBpvF_c/hqdefault.jpg"><span>&#9654;</span></button><figcaption><b>Portfolio Video 03</b>Cinematic visualization.</figcaption></figure>
+    <figure class="ytc"><button type="button" class="ytp" data-yt="n6vUKhszmJU" aria-label="Play: Unreal Engine Playground"><img loading="lazy" decoding="async" alt="" src="https://i.ytimg.com/vi/n6vUKhszmJU/hqdefault.jpg"><span>&#9654;</span></button><figcaption><b>Unreal Engine Playground</b>Real-time world building.</figcaption></figure>
+    <figure class="ytc"><button type="button" class="ytp" data-yt="G4Y4ff0YlvE" aria-label="Play: Jetset Camera Test"><img loading="lazy" decoding="async" alt="" src="https://i.ytimg.com/vi/G4Y4ff0YlvE/hqdefault.jpg"><span>&#9654;</span></button><figcaption><b>Jetset Camera Test</b>Virtual production camera.</figcaption></figure>
+    <figure class="ytc"><button type="button" class="ytp" data-yt="7ipyL2mkc5w" aria-label="Play: Facial MoCap Test"><img loading="lazy" decoding="async" alt="" src="https://i.ytimg.com/vi/7ipyL2mkc5w/hqdefault.jpg"><span>&#9654;</span></button><figcaption><b>Facial MoCap Test</b>Performance capture.</figcaption></figure>
+    <figure class="ytc"><button type="button" class="ytp" data-yt="IFIwn1Za58E" aria-label="Play: Quick Music Video Test"><img loading="lazy" decoding="async" alt="" src="https://i.ytimg.com/vi/IFIwn1Za58E/hqdefault.jpg"><span>&#9654;</span></button><figcaption><b>Quick Music Video Test</b>Cinematic previs.</figcaption></figure>
+    <figure class="ytc"><button type="button" class="ytp" data-yt="RHfSjrHNht0" aria-label="Play: Stormtrooper Camera Test"><img loading="lazy" decoding="async" alt="" src="https://i.ytimg.com/vi/RHfSjrHNht0/hqdefault.jpg"><span>&#9654;</span></button><figcaption><b>Stormtrooper Camera Test</b>Cine camera on a rig crane.</figcaption></figure>
   </div>
 
   <div class="reels">
@@ -432,5 +462,14 @@ footer{border-top:1px solid var(--rule);padding-block:20px 32px;color:var(--grey
 if(self!==top)document.querySelectorAll('a[href^="http"]:not([target])').forEach(function(a){a.target='_top'});
 </script>
 
+<script>
+document.querySelectorAll(".ytp").forEach(function(b){b.addEventListener("click",function(){
+  var f=document.createElement("iframe");
+  f.src="https://www.youtube-nocookie.com/embed/"+b.dataset.yt+"?autoplay=1&rel=0&playsinline=1";
+  f.title=b.getAttribute("aria-label").replace("Play: ","");
+  f.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";f.setAttribute("allowfullscreen","");
+  b.replaceChildren(f);b.removeAttribute("aria-label");b.style.cursor="default";
+},{once:true});});
+</script>
 </body>
 </html>
