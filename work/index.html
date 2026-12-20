@@ -392,6 +392,10 @@ footer{border-top:1px solid var(--rule);padding-block:20px 32px;color:var(--grey
   });
 })();
 </script>
+<script>
+/* Shown inside work.whoisthemetro.com's frame: links that leave this page open in the whole window, not inside the frame. */
+if(self!==top)document.querySelectorAll('a[href^="http"]:not([target])').forEach(function(a){a.target='_top'});
+</script>
 
 </body>
 </html>
