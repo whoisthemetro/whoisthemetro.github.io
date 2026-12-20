@@ -230,12 +230,16 @@ footer a:hover{color:var(--red)}
     // a real address doubles as reply-to; an IG handle just rides along in "contact"
     if(isEmail(c))payload.email=c;
     btn.disabled=true;btn.textContent='Sending…';msg.textContent='';
+    // the mail relay can take a while; say so rather than look frozen
+    var slow=setTimeout(function(){msg.className='msg';msg.textContent='Still sending. This can take up to a minute, hang tight.'},5000);
     fetch('https://formsubmit.co/ajax/whoisthemetro@gmail.com',{
       method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(payload)
     }).then(function(r){return r.json().then(function(d){return{ok:r.ok,d:d}})}).then(function(x){
+      clearTimeout(slow);
       if(x.ok&&x.d.success!=='false'&&x.d.success!==false){form.hidden=true;$('done').hidden=false;$('done').scrollIntoView({behavior:'smooth',block:'start'});return}
       throw new Error(x.d.message||'send failed');
     }).catch(function(){
+      clearTimeout(slow);
       btn.disabled=false;btn.textContent='Send it';
       msg.className='msg err';
       msg.innerHTML='Something glitched sending that. Try again, or DM me on IG <a href="https://instagram.com/whoisthemetro" style="color:inherit">@whoisthemetro</a>.';
