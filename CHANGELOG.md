@@ -4,6 +4,22 @@ what changed in the room, newest first. every push to main goes
 straight to whoisthemetro.com, so each line here shipped the day
 it says it did.
 
+## 2026-12-22 — /spark-hub/: a pocket idea catcher
+
+A phone-first page at `/spark-hub/` for catching an idea the moment it hits:
+record a tune, add a photo, write a note, then sort those into idea folders so
+one idea keeps its images, sounds and notes together. Installable from Chrome
+(`manifest.webmanifest` + icons). Plain static HTML in one file, nothing shared
+with the world's JS, not in sitemap.xml and marked noindex.
+
+Storage is the Simple Saints Supabase project, in its own `spark_*` tables and
+a private `spark-hub` bucket, reached ONLY through the `spark-hub` edge
+function (RLS on, no policies). There is no login: each person's ideas hang off
+a long random key made on their device, and the "backup link" (`#k=...`) is
+that key. The function stores its hash, never the key. Every change is written
+to a queue on the device first (IndexedDB) and sent after, so a dead signal
+can't lose a recording. Capped at three sets of ideas; it is a private app.
+
 ## 2026-12-17 — /work/: the showcase page
 
 A one-page portfolio for creative tech and AI roles, at `/work/`. Black page,

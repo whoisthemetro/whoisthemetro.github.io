@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Spark hub</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#17131f">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* one thumb-reach capture bar pinned to the bottom; above it an inbox of unsorted
+   sparks, then idea folders. kind is colour coded: tune, image, note. */
+:root{--bg:#f3f1f6;--panel:#ffffff;--ink:#1d1830;--muted:#6a6480;--line:#dcd7e6;--accent:#c2255c;--on-accent:#fff;--tune:#b45f06;--image:#0b7285;--note:#6741d9;--display:"Bricolage Grotesque","Trebuchet MS",sans-serif;--body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#17131f;--panel:#221c2e;--ink:#f1edf8;--muted:#a59dba;--line:#3a3248;--accent:#ff5c93;--on-accent:#1b0a12;--tune:#ffb454;--image:#5fd3e0;--note:#b79cff}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 var(--body);padding:0 16px calc(150px + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0}
+img{max-width:100%}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.top{max-width:720px;margin:0 auto;padding:20px 0 8px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.top h1{font-size:30px;font-weight:700;letter-spacing:-.02em}
+.top h1 span{color:var(--accent)}
+.top-r{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.status{font-size:13px;color:var(--muted);background:transparent;border:1px solid var(--line);border-radius:99px;padding:6px 12px;min-height:36px}
+.status.warn{color:var(--tune);border-color:var(--tune)}
+
+main{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:28px;padding-top:12px}
+.sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:12px}
+.sec-head h2{font-size:20px}
+.sec-head small{color:var(--muted);font-size:13px}
+.ideas{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.idea{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:0;text-align:left;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.idea .cover{aspect-ratio:4/3;background:var(--line);display:grid;place-items:center;color:var(--muted);font-family:var(--display);font-size:34px;overflow:hidden}
+.idea .cover img{width:100%;height:100%;object-fit:cover;display:block}
+.idea .meta{padding:10px 12px 12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.idea .name{font-family:var(--display);font-weight:700;font-size:17px;line-height:1.2;overflow-wrap:anywhere}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font-size:12px;font-weight:600;border:1px solid currentColor;border-radius:99px;padding:1px 8px}
+.chip.tune{color:var(--tune)}.chip.image{color:var(--image)}.chip.note{color:var(--note)}.chip.ex{color:var(--muted)}
+.idea.new{border-style:dashed;background:transparent;align-items:center;justify-content:center;min-height:120px;color:var(--accent);font-weight:600;padding:12px;text-align:center}
+.items{display:flex;flex-direction:column;gap:10px}
+.item{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--muted);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.item.tune{border-left-color:var(--tune)}.item.image{border-left-color:var(--image)}.item.note{border-left-color:var(--note)}
+.item .row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.item .label{font-size:13px;color:var(--muted);overflow-wrap:anywhere;min-width:0}
+.item .label b{color:var(--ink);font-weight:600}
+.item .wait{color:var(--tune);font-weight:600}
+.item audio{width:100%}
+.item .thumb{border:0;padding:0;background:none;border-radius:8px;overflow:hidden;align-self:flex-start}
+.item .thumb img{display:block;max-height:260px;border-radius:8px}
+.item p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.acts{display:flex;gap:6px}
+.sm{background:transparent;border:1px solid var(--line);border-radius:99px;padding:6px 12px;font-size:13px;font-weight:600;min-height:36px}
+.sm.danger.armed{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.title-in{width:100%;background:transparent;border:0;border-bottom:2px solid var(--line);font-family:var(--display);font-weight:700;font-size:26px;padding:4px 0;border-radius:0}
+.empty{color:var(--muted);border:1px dashed var(--line);border-radius:12px;padding:16px}
+.card{background:var(--panel);border:2px solid var(--accent);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.card p{margin:0}
+.card .btn{align-self:flex-start}
+
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:10px 16px calc(14px + env(safe-area-inset-bottom));z-index:5}
+.bar-in{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:8px}
+.dest{font-size:13px;color:var(--muted);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.dest b{color:var(--ink)}
+.dest label{color:var(--accent);font-weight:600;cursor:pointer;text-decoration:underline}
+.caps{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:8px}
+.cap{border:0;border-radius:14px;min-height:58px;font-weight:600;font-size:16px;display:flex;align-items:center;justify-content:center;gap:8px;padding:8px;text-align:center}
+.cap.tune{background:var(--accent);color:var(--on-accent)}
+.cap.image{background:transparent;border:2px solid var(--image);color:var(--image)}
+.cap.note{background:transparent;border:2px solid var(--note);color:var(--note)}
+.dot{width:12px;height:12px;border-radius:50%;background:currentColor;flex:none}
+.cap.rec .dot{border-radius:2px;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.3}}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+.scrim{position:fixed;inset:0;background:rgba(10,6,18,.55);z-index:10;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--panel);width:100%;max-width:720px;border-radius:18px 18px 0 0;padding:18px 16px calc(20px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;max-height:85%;overflow:auto}
+.sheet h3{font-size:20px}
+.sheet p{margin:0;color:var(--muted)}
+.sheet textarea,.sheet input[type=text]{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px}
+.sheet textarea{min-height:130px;resize:vertical}
+.btns{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.btn{border:1px solid var(--line);background:transparent;border-radius:99px;padding:10px 18px;font-weight:600;min-height:44px}
+.btn.go{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.pick{display:flex;flex-direction:column;gap:6px}
+.pick button{text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;font-weight:600;overflow-wrap:anywhere}
+.newrow{display:flex;gap:8px}
+.newrow input{flex:1;min-width:0}
+.light{align-items:center;padding:16px}
+.light img{max-height:100%;max-width:100%;border-radius:8px}
+.toast{position:fixed;left:16px;right:16px;bottom:calc(140px + env(safe-area-inset-bottom));margin:0 auto;max-width:520px;background:var(--ink);color:var(--bg);border-radius:12px;padding:12px 14px;z-index:20;font-size:14px}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <h1>Spark<span>.</span>hub</h1>
+  <div class="top-r">
+    <button class="status" id="status" type="button">Opening…</button>
+    <button class="sm" id="backup-btn" type="button">Backup link</button>
+  </div>
+</header>
+
+<main id="main">
+  <div class="empty">Opening your ideas…</div>
+</main>
+
+<div class="bar">
+  <div class="bar-in">
+    <div class="dest"><span>Saves to <b id="dest">Unsorted</b></span><label for="audio-file">Add an audio file</label></div>
+    <div class="caps">
+      <button class="cap tune" id="rec-btn" type="button"><span class="dot"></span><span id="rec-label">Record a tune</span></button>
+      <button class="cap image" id="photo-btn" type="button">Photo</button>
+      <button class="cap note" id="note-btn" type="button">Note</button>
+    </div>
+  </div>
+  <input class="vh" type="file" id="photo-file" accept="image/*" multiple>
+  <input class="vh" type="file" id="audio-file" accept="audio/*" multiple>
+</div>
+
+<div class="scrim" id="note-sheet" hidden>
+  <div class="sheet">
+    <h3>New note</h3>
+    <label class="vh" for="note-text">Note</label>
+    <textarea id="note-text" placeholder="What's the idea?"></textarea>
+    <div class="btns"><button class="btn" type="button" data-close>Cancel</button><button class="btn go" type="button" id="note-save">Save note</button></div>
+  </div>
+</div>
+<div class="scrim" id="move-sheet" hidden>
+  <div class="sheet">
+    <h3 id="move-title">Move to an idea</h3>
+    <div class="pick" id="move-list"></div>
+    <label class="vh" for="new-idea-name">New idea name</label>
+    <div class="newrow"><input type="text" id="new-idea-name" placeholder="New idea name" maxlength="80"><button class="btn go" type="button" id="new-idea-go">Create</button></div>
+    <div class="btns"><button class="btn" type="button" data-close>Cancel</button></div>
+  </div>
+</div>
+<div class="scrim" id="backup-sheet" hidden>
+  <div class="sheet">
+    <h3>Your backup link</h3>
+    <p>This private link is the key to your ideas. Open it on any phone or computer and everything comes back. Keep a copy somewhere safe, like a text to yourself. Anyone who has the link can see your ideas, so don't post it.</p>
+    <label class="vh" for="backup-link">Backup link</label>
+    <input type="text" id="backup-link" readonly>
+    <div class="btns">
+      <button class="btn" type="button" data-close>Close</button>
+      <button class="btn" type="button" id="backup-share" hidden>Share</button>
+      <button class="btn go" type="button" id="backup-copy">Copy link</button>
+    </div>
+    <div class="btns"><button class="btn" type="button" id="backup-done">I've saved it</button></div>
+  </div>
+</div>
+<div class="scrim" id="switch-sheet" hidden>
+  <div class="sheet">
+    <h3>Switch to the ideas from this link?</h3>
+    <p>This device is already set up with a different set of ideas. Switching shows the ones from the link you opened. The current set stays safe in the cloud, but you can only get back to it with its own backup link.</p>
+    <div class="btns"><button class="btn" type="button" id="switch-no">Keep current</button><button class="btn go" type="button" id="switch-yes">Switch</button></div>
+  </div>
+</div>
+<div class="scrim light" id="light" hidden><img id="light-img" alt=""></div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+(function(){
+"use strict";
+/* where things live. the publishable key is meant to be public; the real lock is
+   the long random key in the backup link, which never leaves this device except
+   to the spark-hub function. */
+var BASE="https://okzrusyliiadrhqgeqxt.supabase.co";
+var FN=BASE+"/functions/v1/spark-hub";
+var UP=BASE+"/storage/v1/object/upload/sign/";
+var PUB="sb_publishable_EdacLzsbKGAgT7_D0qkvgg_aQKOgUSz";
+var MAX_FILE=50*1024*1024;
+
+var $=function(i){return document.getElementById(i)};
+var S={ideas:[],items:[],view:null,moving:null,ready:false,offline:false};
+var KEY="",DB=null,Q=[],blobs={},urls={},rec=null,micBlocked=false,toastT=0,flushing=false,blocked="";
+
+function h(tag,props){
+  var e=document.createElement(tag),i,k;
+  for(k in (props||{})){
+    if(k==="text")e.textContent=props[k];
+    else if(k==="on"){for(var ev in props.on)e.addEventListener(ev,props.on[ev]);}
+    else if(k==="cls")e.className=props[k];
+    else e.setAttribute(k,props[k]);
+  }
+  for(i=2;i<arguments.length;i++){var c=arguments[i];if(c)e.appendChild(typeof c==="string"?document.createTextNode(c):c);}
+  return e;
+}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
+function when(t){try{return new Date(t).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}catch(e){return ""}}
+function toast(msg){var t=$("toast");t.textContent=msg;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(function(){t.hidden=true},5000)}
+function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v);return true}catch(e){return v===undefined?null:false}}
+function urlFor(it){
+  var b=blobs[it.id];
+  if(b){if(!urls[it.id]){try{urls[it.id]=URL.createObjectURL(b)}catch(e){return it.url||""}}return urls[it.id]}
+  return it.url||"";
+}
+function waiting(id){return Q.some(function(q){return q.op.op==="saveItem"&&q.op.id===id})}
+
+/* ---------- the key ---------- */
+function newKey(){var a=new Uint8Array(32);crypto.getRandomValues(a);return Array.prototype.map.call(a,function(b){return ("0"+b.toString(16)).slice(-2)}).join("")}
+function linkFor(k){return location.origin+location.pathname+"#k="+k}
+function hashKey(){var m=/^#k=([a-f0-9]{64})$/.exec(location.hash||"");return m?m[1]:""}
+function clearHash(){try{history.replaceState(null,"",location.pathname)}catch(e){}}
+
+/* ---------- talking to the cloud ---------- */
+function api(op,data,key){
+  var body={key:key||KEY,op:op};for(var k in (data||{}))body[k]=data[k];
+  return fetch(FN,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(function(r){
+    return r.json().catch(function(){return {}}).then(function(j){
+      if(r.ok)return j;
+      var e=new Error(j.error||("http_"+r.status));e.code=j.error||"";e.retry=r.status>=500||r.status===429;throw e;
+    });
+  },function(){var e=new Error("network");e.retry=true;throw e});
+}
+function upload(id,blob,mime){
+  return api("uploadUrl",{id:id,mime:mime}).then(function(u){
+    var fd=new FormData();fd.append("cacheControl","3600");fd.append("",new Blob([blob],{type:mime}));
+    return fetch(UP+"spark-hub/"+u.path+"?token="+encodeURIComponent(u.token),{method:"PUT",headers:{"apikey":PUB,"x-upsert":"true"},body:fd}).then(function(r){
+      if(!r.ok){var e=new Error("upload_"+r.status);e.retry=r.status>=500||r.status===429||r.status===408;throw e}
+    },function(){var e=new Error("network");e.retry=true;throw e});
+  });
+}
+
+/* ---------- this device: a queue of things not backed up yet ---------- */
+function openDB(){return new Promise(function(res,rej){
+  var r;try{r=indexedDB.open("sparkhub-cloud",1)}catch(e){return rej(e)}
+  r.onupgradeneeded=function(){var d=r.result;d.createObjectStore("ops",{autoIncrement:true});d.createObjectStore("blobs")};
+  r.onsuccess=function(){res(r.result)};r.onerror=function(){rej(r.error)};r.onblocked=function(){rej(new Error("blocked"))};
+})}
+function run(store,mode,fn){return new Promise(function(res,rej){
+  if(!DB)return rej(new Error("no storage"));
+  var q,t;try{t=DB.transaction(store,mode);q=fn(t.objectStore(store))}catch(e){return rej(e)}
+  t.oncomplete=function(){res(q&&q.result)};t.onerror=t.onabort=function(){rej(t.error)};
+})}
+function readAll(store){return new Promise(function(res,rej){
+  if(!DB)return res([]);
+  var out=[],t=DB.transaction(store,"readonly"),c=t.objectStore(store).openCursor();
+  c.onsuccess=function(){var cur=c.result;if(cur){out.push({k:cur.key,v:cur.value});cur.continue()}};
+  t.oncomplete=function(){res(out)};t.onerror=function(){rej(t.error)};
+})}
+
+/* every change is: apply it on screen, write it to the queue, then send it. */
+function applyOp(o){
+  var i;
+  if(o.op==="saveIdea"){
+    i=S.ideas.find(function(x){return x.id===o.id});
+    if(i)i.name=o.name;else S.ideas.push({id:o.id,name:o.name,created:o.created});
+  }else if(o.op==="deleteIdea"){
+    S.items.forEach(function(it){if(it.ideaId===o.id)it.ideaId=null});
+    S.ideas=S.ideas.filter(function(x){return x.id!==o.id});
+  }else if(o.op==="saveItem"){
+    i=S.items.find(function(x){return x.id===o.id});
+    if(i){i.ideaId=o.ideaId||null;i.text=o.text;i.name=o.name}
+    else S.items.push({id:o.id,ideaId:o.ideaId||null,type:o.type,text:o.text,name:o.name,mime:o.mime,created:o.created,hasFile:!!o.hasFile});
+  }else if(o.op==="deleteItem"){
+    S.items=S.items.filter(function(x){return x.id!==o.id});
+  }
+}
+function act(o){
+  applyOp(o);
+  var entry={k:null,op:o};Q.push(entry);
+  var p=run("ops","readwrite",function(s){return s.add(Object.assign({_v:KEY.slice(0,12)},o))}).then(function(k){entry.k=k},function(){
+    toast("This device can't hold changes while offline. Stay on this page until it says Backed up.");
+  });
+  render();status();
+  return p.then(flush);
+}
+function send(o){
+  if(o.op==="saveItem"){
+    var b=blobs[o.id],first=o.hasFile&&b?upload(o.id,b,o.mime):Promise.resolve();
+    return first.then(function(){return api("saveItem",o)}).then(function(){
+      if(o.hasFile)return run("blobs","readwrite",function(s){return s.delete(o.id)}).catch(function(){});
+    });
+  }
+  if(o.op==="saveIdea"||o.op==="deleteIdea"||o.op==="deleteItem")return api(o.op,o);
+  return Promise.resolve();
+}
+function flush(){
+  if(flushing||!S.ready||!Q.length)return status();
+  flushing=true;status();
+  (function next(){
+    if(!Q.length){flushing=false;S.offline=false;status();if(!playing())render();return}
+    var e=Q[0];
+    send(e.op).then(function(){done(e);next()},function(err){
+      if(err.retry){flushing=false;S.offline=true;status();return}
+      /* the cloud said no for good (bad type, too many). drop it so the rest can go. */
+      done(e);toast("One change couldn't be backed up and was skipped ("+(err.code||err.message)+").");next();
+    });
+  })();
+}
+function done(e){
+  Q.splice(Q.indexOf(e),1);
+  if(e.k!==null)run("ops","readwrite",function(s){return s.delete(e.k)}).catch(function(){});
+}
+function status(){
+  var s=$("status"),n=Q.length;
+  s.classList.toggle("warn",!!blocked||S.offline);
+  if(blocked)s.textContent=blocked;
+  else if(!S.ready)s.textContent=S.offline?"Offline. Tap to retry":"Opening…";
+  else if(n&&S.offline)s.textContent=n+" not backed up yet. Tap to retry";
+  else if(n)s.textContent="Backing up "+n+"…";
+  else s.textContent="Backed up";
+}
+
+/* ---------- actions ---------- */
+function addItem(type,data,blob){
+  if(blocked){toast(blocked);return}
+  var o={op:"saveItem",id:uid(),ideaId:S.view,type:type,text:data.text||"",name:data.name||"",mime:data.mime||"",created:Date.now(),hasFile:!!blob};
+  if(!blob)return act(o);
+  blobs[o.id]=blob;
+  /* the file goes into this device's storage first, so a dead signal can't lose it */
+  run("blobs","readwrite",function(s){return s.put(blob,o.id)}).catch(function(){}).then(function(){act(o)});
+}
+function moveItem(id,ideaId){var it=S.items.find(function(x){return x.id===id});if(!it)return;
+  act({op:"saveItem",id:it.id,ideaId:ideaId,type:it.type,text:it.text||"",name:it.name||"",created:it.created})}
+function delItem(id){
+  var q=Q.filter(function(e){return e.op.op==="saveItem"&&e.op.id===id&&e!==Q[0]});
+  q.forEach(done); /* never reached the cloud, so there is nothing up there to remove */
+  if(urls[id]){URL.revokeObjectURL(urls[id]);delete urls[id]}
+  delete blobs[id];run("blobs","readwrite",function(s){return s.delete(id)}).catch(function(){});
+  act({op:"deleteItem",id:id});
+}
+function armed(btn,fn,label){
+  return function(){
+    if(btn.classList.contains("armed")){fn()}
+    else{btn.classList.add("armed");btn.textContent="Tap again to delete";setTimeout(function(){if(btn.isConnected){btn.classList.remove("armed");btn.textContent=label}},3000)}
+  };
+}
+
+/* ---------- drawing ---------- */
+function count(list,type,one,many){var n=list.filter(function(x){return x.type===type}).length;return n?h("span",{cls:"chip "+type,text:n+" "+(n===1?one:many)}):null}
+function ideaCard(idea){
+  var list=S.items.filter(function(x){return x.ideaId===idea.id});
+  var img=list.filter(function(x){return x.type==="image"}).sort(function(a,b){return a.created-b.created}).pop();
+  var cover=h("div",{cls:"cover"});
+  var u=img&&urlFor(img);
+  if(u)cover.appendChild(h("img",{src:u,alt:"",loading:"lazy"}));else cover.textContent=(idea.name||"?").trim().charAt(0).toUpperCase()||"?";
+  var chips=h("div",{cls:"chips"},count(list,"image","image","images"),count(list,"tune","tune","tunes"),count(list,"note","note","notes"));
+  if(!list.length)chips.appendChild(h("span",{cls:"chip ex",text:"Empty"}));
+  return h("button",{cls:"idea",type:"button",on:{click:function(){S.view=idea.id;render();scrollTo(0,0)}}},cover,h("div",{cls:"meta"},h("div",{cls:"name",text:idea.name||"Untitled idea"}),chips));
+}
+function itemCard(it){
+  var kind=it.type==="tune"?"Tune":it.type==="image"?"Image":"Note";
+  var label=h("div",{cls:"label"},h("b",{text:kind}),"  "+when(it.created)+(it.name?"  "+it.name:""));
+  if(waiting(it.id))label.appendChild(h("span",{cls:"wait",text:"  Not backed up yet"}));
+  var del=h("button",{cls:"sm danger",type:"button",text:"Delete"});
+  del.addEventListener("click",armed(del,function(){delItem(it.id)},"Delete"));
+  var mv=h("button",{cls:"sm",type:"button",text:it.ideaId?"Move":"Move to idea",on:{click:function(){openMove(it.id)}}});
+  var card=h("div",{cls:"item "+it.type},h("div",{cls:"row"},label,h("div",{cls:"acts"},mv,del)));
+  var u=urlFor(it);
+  if(it.type==="tune"){
+    if(u)card.appendChild(h("audio",{controls:"",preload:"none",src:u}));
+    else card.appendChild(h("p",{text:"This recording is still on the device it was made on and hasn't been backed up yet."}));
+  }else if(it.type==="image"){
+    if(u)card.appendChild(h("button",{cls:"thumb",type:"button","aria-label":"View image larger",on:{click:function(){$("light-img").src=u;$("light").hidden=false}}},h("img",{src:u,alt:it.name||"Idea image",loading:"lazy"})));
+    else card.appendChild(h("p",{text:"This image is still on the device it was added on and hasn't been backed up yet."}));
+  }else card.appendChild(h("p",{text:it.text||""}));
+  return card;
+}
+function playing(){var a=document.querySelectorAll("audio");for(var i=0;i<a.length;i++)if(!a[i].paused&&!a[i].ended)return true;return false}
+function render(){
+  var m=$("main"),idea=S.view&&S.ideas.find(function(x){return x.id===S.view});
+  if(S.view&&!idea)S.view=null;
+  $("dest").textContent=idea?(idea.name||"Untitled idea"):"Unsorted";
+  if(blocked){m.textContent="";m.appendChild(h("div",{cls:"empty",text:blocked}));return}
+  if(!S.ready&&!S.items.length&&!S.ideas.length){
+    m.textContent="";
+    m.appendChild(h("div",{cls:"empty",text:S.offline?"Can't reach the cloud right now. You can still capture ideas. They wait on this device and back up when you're online again.":"Opening your ideas…"}));
+    return;
+  }
+  m.textContent="";
+  if(S.ready&&ls("sparkhub.saved")!=="1"){
+    m.appendChild(h("div",{cls:"card"},
+      h("h2",{text:"Save your backup link"}),
+      h("p",{text:"Your ideas back up to the cloud by themselves. The backup link is how you get them back on a new phone or see them on a computer, so keep a copy."}),
+      h("button",{cls:"btn go",type:"button",text:"Show my backup link",on:{click:openBackup}})));
+  }
+  if(idea){
+    var list=S.items.filter(function(x){return x.ideaId===idea.id}).sort(function(a,b){return b.created-a.created});
+    var title=h("input",{cls:"title-in",type:"text",id:"idea-name",maxlength:"80","aria-label":"Idea name",value:idea.name});
+    title.addEventListener("change",function(){var n=title.value.trim()||"Untitled idea";title.value=n;if(n!==idea.name)act({op:"saveIdea",id:idea.id,name:n,created:idea.created})});
+    var rm=h("button",{cls:"sm danger",type:"button",text:"Delete idea"});
+    rm.addEventListener("click",armed(rm,function(){S.view=null;act({op:"deleteIdea",id:idea.id});toast("Idea removed. Its sparks are back in Unsorted.")},"Delete idea"));
+    m.appendChild(h("section",null,
+      h("div",{cls:"sec-head"},h("button",{cls:"sm",type:"button",text:"\u2190 All ideas",on:{click:function(){S.view=null;render()}}}),rm),
+      title));
+    var box=h("div",{cls:"items"});
+    if(!list.length)box.appendChild(h("div",{cls:"empty",text:"Nothing in this idea yet. Use the buttons below and it lands here."}));
+    list.forEach(function(it){box.appendChild(itemCard(it))});
+    m.appendChild(h("section",null,h("div",{cls:"sec-head"},h("h2",{text:"In this idea"}),h("small",{text:list.length+(list.length===1?" spark":" sparks")})),box));
+    return;
+  }
+  var loose=S.items.filter(function(x){return !x.ideaId}).sort(function(a,b){return b.created-a.created});
+  if(loose.length){
+    var ub=h("div",{cls:"items"});loose.forEach(function(it){ub.appendChild(itemCard(it))});
+    m.appendChild(h("section",null,h("div",{cls:"sec-head"},h("h2",{text:"Unsorted"}),h("small",{text:loose.length+" to sort"})),ub));
+  }
+  var grid=h("div",{cls:"ideas"});
+  S.ideas.slice().sort(function(a,b){return b.created-a.created}).forEach(function(i){grid.appendChild(ideaCard(i))});
+  grid.appendChild(h("button",{cls:"idea new",type:"button",text:"+ New idea",on:{click:function(){openMove(null)}}}));
+  m.appendChild(h("section",null,h("div",{cls:"sec-head"},h("h2",{text:"Ideas"}),h("small",{text:S.ideas.length+(S.ideas.length===1?" idea":" ideas")})),grid));
+  if(!S.ideas.length&&!S.items.length)m.appendChild(h("div",{cls:"empty",text:"Nothing here yet. Record a tune, add a photo or write a note with the buttons below, then sort it into an idea."}));
+}
+
+/* ---------- sheets ---------- */
+function openMove(itemId){
+  S.moving=itemId;
+  $("move-title").textContent=itemId?"Move to an idea":"New idea";
+  var list=$("move-list");list.textContent="";
+  if(itemId){
+    var it=S.items.find(function(x){return x.id===itemId});
+    S.ideas.forEach(function(idea){if(it&&it.ideaId===idea.id)return;
+      list.appendChild(h("button",{type:"button",text:idea.name||"Untitled idea",on:{click:function(){closeSheets();moveItem(itemId,idea.id)}}}))});
+    if(it&&it.ideaId)list.appendChild(h("button",{type:"button",text:"Back to Unsorted",on:{click:function(){closeSheets();moveItem(itemId,null)}}}));
+  }
+  $("move-sheet").hidden=false;
+  if(!itemId||!S.ideas.length)$("new-idea-name").focus();
+}
+function createFromSheet(){
+  var name=$("new-idea-name").value.trim();
+  if(!name){$("new-idea-name").focus();return}
+  if(blocked){toast(blocked);return}
+  var id=uid(),moving=S.moving;$("new-idea-name").value="";
+  closeSheets();
+  if(!moving)S.view=id;
+  act({op:"saveIdea",id:id,name:name,created:Date.now()});
+  if(moving)moveItem(moving,id);
+}
+function openBackup(){
+  if(!KEY)return;
+  $("backup-link").value=linkFor(KEY);
+  $("backup-share").hidden=!navigator.share;
+  $("backup-sheet").hidden=false;
+}
+function closeSheets(){["note-sheet","move-sheet","backup-sheet","light"].forEach(function(i){$(i).hidden=true});S.moving=null}
+
+/* ---------- capture ---------- */
+var EXT={mp3:"audio/mpeg",m4a:"audio/mp4",aac:"audio/aac",wav:"audio/wav",ogg:"audio/ogg",oga:"audio/ogg",opus:"audio/ogg",flac:"audio/flac",webm:"audio/webm",amr:"audio/amr","3gp":"video/3gpp",mp4:"audio/mp4",aif:"audio/aiff",aiff:"audio/aiff"};
+function shrink(file){ /* phone photos are huge; 2000px is plenty for a reference image */
+  if(!window.createImageBitmap||/gif|svg/.test(file.type))return Promise.resolve(file);
+  return createImageBitmap(file).then(function(bm){
+    var max=2000,s=Math.min(1,max/Math.max(bm.width,bm.height));
+    if(s===1&&file.size<1500000&&/jpeg|png|webp/.test(file.type))return file;
+    var c=document.createElement("canvas");c.width=Math.round(bm.width*s);c.height=Math.round(bm.height*s);
+    c.getContext("2d").drawImage(bm,0,0,c.width,c.height);
+    return new Promise(function(res){c.toBlob(function(b){res(b||file)},"image/jpeg",0.86)});
+  }).catch(function(){return file});
+}
+function addFiles(files,type){
+  Array.prototype.forEach.call(files,function(f){
+    var mime=(f.type||"").split(";")[0].toLowerCase(),ext=(/\.([a-z0-9]+)$/i.exec(f.name||"")||[])[1];
+    if(type==="image"){
+      if(mime.indexOf("image/")!==0)return toast("That file isn't an image.");
+      shrink(f).then(function(b){
+        var m=(b.type||mime).split(";")[0];
+        if(!/^image\/(png|jpeg|gif|webp)$/.test(m))return toast("That kind of image can't be saved. Try a JPEG or PNG.");
+        if(b.size>MAX_FILE)return toast("That image is too big. 50 MB is the most one file can be.");
+        addItem("image",{name:f.name||"",mime:m},b);
+      });
+    }else{
+      if(!mime||(mime.indexOf("audio/")!==0&&mime.indexOf("video/")!==0))mime=EXT[(ext||"").toLowerCase()]||"";
+      if(!mime)return toast("That file isn't audio.");
+      if(mime.indexOf("video/")===0&&!/^video\/(webm|mp4|ogg|3gpp|quicktime)$/.test(mime))return toast("That file isn't audio.");
+      if(f.size>MAX_FILE)return toast("That file is too big. 50 MB is the most one file can be.");
+      addItem("tune",{name:f.name||"",mime:mime},f);
+    }
+  });
+}
+function stopRec(){if(rec&&rec.mr.state!=="inactive")rec.mr.stop()}
+function startRec(){
+  if(rec)return stopRec();
+  if(micBlocked||!navigator.mediaDevices||!window.MediaRecorder){$("audio-file").click();return}
+  navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
+    var mr,chunks=[];try{mr=new MediaRecorder(stream)}catch(e){stream.getTracks().forEach(function(t){t.stop()});throw e}
+    var start=Date.now(),btn=$("rec-btn"),lab=$("rec-label");
+    var tick=setInterval(function(){var s=Math.floor((Date.now()-start)/1000);lab.textContent="Stop  "+Math.floor(s/60)+":"+("0"+s%60).slice(-2)},500);
+    rec={mr:mr};btn.classList.add("rec");lab.textContent="Stop  0:00";
+    mr.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data)};
+    mr.onstop=function(){
+      clearInterval(tick);stream.getTracks().forEach(function(t){t.stop()});
+      rec=null;btn.classList.remove("rec");lab.textContent="Record a tune";
+      var mime=(mr.mimeType||"audio/webm").split(";")[0].toLowerCase();
+      if(mime.indexOf("audio/")!==0&&mime.indexOf("video/")!==0)mime="audio/webm";
+      var blob=new Blob(chunks,{type:mime});
+      if(!blob.size)return toast("Nothing was recorded.");
+      if(blob.size>MAX_FILE)return toast("That recording is too long to save. Keep one take under about half an hour.");
+      addItem("tune",{name:"",mime:mime},blob);
+    };
+    mr.start(1000);
+  }).catch(function(){
+    micBlocked=true;$("rec-label").textContent="Add a tune";
+    toast("The microphone is blocked for this page. Allow it in the browser's site settings, or tap again to pick or record an audio file.");
+  });
+}
+
+$("rec-btn").addEventListener("click",startRec);
+$("photo-btn").addEventListener("click",function(){$("photo-file").click()});
+$("photo-file").addEventListener("change",function(e){addFiles(e.target.files,"image");e.target.value=""});
+$("audio-file").addEventListener("change",function(e){addFiles(e.target.files,"tune");e.target.value=""});
+$("note-btn").addEventListener("click",function(){$("note-sheet").hidden=false;$("note-text").focus()});
+$("note-save").addEventListener("click",function(){
+  var t=$("note-text").value.trim();if(!t){$("note-text").focus();return}
+  $("note-text").value="";closeSheets();addItem("note",{text:t});
+});
+$("new-idea-go").addEventListener("click",createFromSheet);
+$("new-idea-name").addEventListener("keydown",function(e){if(e.key==="Enter")createFromSheet()});
+$("backup-btn").addEventListener("click",openBackup);
+$("backup-copy").addEventListener("click",function(){
+  var inp=$("backup-link");
+  (navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(inp.value):Promise.reject()).then(function(){toast("Link copied. Paste it somewhere safe.")},function(){
+    inp.focus();inp.select();toast("Press and hold the link to copy it.");
+  });
+});
+$("backup-share").addEventListener("click",function(){navigator.share({title:"My Spark hub backup link",url:$("backup-link").value}).catch(function(){})});
+$("backup-done").addEventListener("click",function(){ls("sparkhub.saved","1");closeSheets();render()});
+$("status").addEventListener("click",function(){if(blocked)return;if(!S.ready)boot2();else{S.offline=false;flush()}});
+document.querySelectorAll("[data-close]").forEach(function(b){b.addEventListener("click",closeSheets)});
+["note-sheet","move-sheet","backup-sheet","light"].forEach(function(i){var s=$(i);s.addEventListener("click",function(e){if(e.target===s||i==="light")closeSheets()})});
+document.addEventListener("keydown",function(e){if(e.key==="Escape")closeSheets()});
+addEventListener("online",function(){if(!S.ready)boot2();else{S.offline=false;flush()}});
+/* leaving with things still queued is fine (they're on this device), but say so */
+addEventListener("beforeunload",function(e){if(rec){e.preventDefault();e.returnValue=""}});
+
+/* ---------- boot ---------- */
+var fromLink=false,fresh=false;
+function pickKey(){return new Promise(function(res){
+  var hk=hashKey(),lk=ls("sparkhub.key")||"";
+  if(!/^[a-f0-9]{64}$/.test(lk))lk="";
+  if(hk&&lk&&hk!==lk){
+    $("switch-sheet").hidden=false;
+    $("switch-yes").onclick=function(){$("switch-sheet").hidden=true;fromLink=true;res(hk)};
+    $("switch-no").onclick=function(){$("switch-sheet").hidden=true;clearHash();res(lk)};
+    return;
+  }
+  if(hk){fromLink=hk!==lk;if(!fromLink)clearHash();return res(hk)}
+  if(lk)return res(lk);
+  fresh=true;res(newKey());
+})}
+function boot2(){
+  S.offline=false;status();
+  var create=fresh||(!fromLink&&ls("sparkhub.made")!=="1");
+  return api("load",{create:create}).then(function(r){
+    if(fromLink){ls("sparkhub.key",KEY);clearHash();fromLink=false}
+    ls("sparkhub.made","1");
+    S.ideas=(r.ideas||[]).map(function(i){return {id:i.id,name:i.name,created:i.created}});
+    S.items=r.items||[];
+    Q.forEach(function(e){applyOp(e.op)});
+    S.ready=true;render();status();flush();
+  },function(err){
+    if(err.code==="no_vault"){blocked="That backup link doesn't match any saved ideas. Check that you copied the whole link.";}
+    else if(err.code==="vault_limit"){blocked="Spark hub is a private app and isn't open to new people.";}
+    else{S.offline=true}
+    render();status();
+  });
+}
+pickKey().then(function(k){
+  KEY=k;
+  if(fresh&&!ls("sparkhub.key",k))toast("This browser won't remember you between visits. Save your backup link before you leave.");
+  return openDB().then(function(d){DB=d;return Promise.all([readAll("ops"),readAll("blobs")])}).then(function(r){
+    /* a queued change only ever goes to the set of ideas it was made in */
+    r[0].forEach(function(e){if(e.v&&e.v._v===KEY.slice(0,12))Q.push({k:e.k,op:e.v})});
+    r[1].forEach(function(e){blobs[e.k]=e.v});
+    Q.forEach(function(e){applyOp(e.op)});
+  }).catch(function(){});
+}).then(function(){render();return boot2()});
+})();
+</script>
+</body>
+</html>
