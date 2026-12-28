@@ -22,6 +22,13 @@ clicks, left stick walks, right stick snap-turns, grip mutes the mic. Test mode
 starts short-handed and lets one person hop desks. `?net=local` swaps the
 network for a BroadcastChannel so three tabs in one browser can play it.
 
+First headset report, same day: "I'm too small in here." Two causes, both
+fixed. The rooms were warehouse-sized (9 m green room, 3.2 m ceilings), now
+6.4 m and 2.7 m with the screens brought in to match. And the page trusted the
+headset's head height: seated, or with the floor not set, your eyes were at
+waist level. It now lifts you to 1.62 m whenever the reported height is not a
+believable standing one, the same rule xr.js uses in the world.
+
 Checked with three tabs on a flat screen, start to win. NOT yet checked: a
 headset, the voice, or the real broker connection. The first session with
 three people is that test.

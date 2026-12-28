@@ -243,22 +243,22 @@ const HOME = { lobby:new THREE.Vector3(0,0,0), ws:new THREE.Vector3(40,0,0), doc
 function room(at, w, d, floorCol, wallCol, lightCol){
   const g = new THREE.Group(); g.position.copy(at); scene.add(g);
   const f = new THREE.Mesh(new THREE.PlaneGeometry(w,d), new THREE.MeshStandardMaterial({ color:floorCol, roughness:.95 })); f.rotation.x=-Math.PI/2; g.add(f);
-  const wm = new THREE.MeshStandardMaterial({ color:wallCol, roughness:.9, side:THREE.DoubleSide }), h=3.2;
+  const wm = new THREE.MeshStandardMaterial({ color:wallCol, roughness:.9, side:THREE.DoubleSide }), h=2.7;
   [[0,h/2,-d/2,0,w],[0,h/2,d/2,Math.PI,w],[-w/2,h/2,0,Math.PI/2,d],[w/2,h/2,0,-Math.PI/2,d]].forEach(([x,y,z,ry,len]) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(len,h), wm); m.position.set(x,y,z); m.rotation.y=ry; g.add(m); });
   const c = new THREE.Mesh(new THREE.PlaneGeometry(w,d), new THREE.MeshStandardMaterial({ color:0x0c1013 })); c.rotation.x=Math.PI/2; c.position.y=h; g.add(c);
-  const l = new THREE.PointLight(lightCol, 18, 12); l.position.set(0,2.7,0); g.add(l);
+  const l = new THREE.PointLight(lightCol, 12, 10); l.position.set(0,2.4,0); g.add(l);
   return g;
 }
 function box(g, w,h,d, x,y,z, col, emissive=0){ const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshStandardMaterial({ color:col, roughness:.8, emissive, emissiveIntensity:emissive?1:0 })); m.position.set(x,y,z); g.add(m); return m; }
-const gLobby = room(HOME.lobby, 9, 9, 0x1c3a2a, 0x244a36, 0xbfffd8);
-box(gLobby, 2.6,.45,.9, -2.6,.22,2.6, 0x3a2f2a); box(gLobby, 2.6,.5,.25, -2.6,.7,3.0, 0x3a2f2a); box(gLobby, 1,.4,.6, -2.6,.2,1.5, 0x15100e);
-const gWs = room(HOME.ws, 6, 6, 0x16191d, 0x1b222a, 0x9fd0ff);
-box(gWs, 2.8,.06,.9, 0,.74,-1.5, 0x2a2f36); box(gWs, .5,.9,.5, 1.9,.45,-1.6, 0x0d0f12, 0x0a2a1a);
-const gDocs = room(HOME.docs, 6, 6, 0x1d1915, 0x2a241c, 0xffd9a0);
-box(gDocs, 2.8,.06,.9, 0,.74,-1.5, 0x4a3a28); for (let i=0;i<5;i++) box(gDocs, .09,.32,.24, -2.2+i*.11,.93,-1.55, [0x7a2e2e,0x2e5b7a,0x2e7a4a,0x7a6a2e,0x5a2e7a][i]);
-const gSw = room(HOME.sw, 6, 6, 0x101418, 0x161c22, 0x7fa8ff);
-for (let i=0;i<2;i++){ const x = i?2.3:-2.3; box(gSw, .7,2.1,.9, x,1.05,-2.2, 0x0b0d10); for (let k=0;k<7;k++) box(gSw, .6,.035,.02, x,.4+k*.24,-1.74, 0x10301c, 0x1cff7a); }
-const onAir = box(gLobby, 1.3,.28,.08, 0,3.0,-4.42, 0x330a0a, 0x000000);
+const gLobby = room(HOME.lobby, 6.4, 6.4, 0x1c3a2a, 0x244a36, 0xbfffd8);
+box(gLobby, 2.0,.45,.8, -1.9,.22,2.5, 0x3a2f2a); box(gLobby, 2.0,.5,.22, -1.9,.7,2.9, 0x3a2f2a); box(gLobby, .9,.38,.5, -1.9,.19,1.6, 0x15100e);
+const gWs = room(HOME.ws, 4.6, 4.6, 0x16191d, 0x1b222a, 0x9fd0ff);
+box(gWs, 2.8,.06,.9, 0,.74,-1.5, 0x2a2f36); box(gWs, .4,.8,.5, 1.85,.4,-1.6, 0x0d0f12, 0x0a2a1a);
+const gDocs = room(HOME.docs, 4.6, 4.6, 0x1d1915, 0x2a241c, 0xffd9a0);
+box(gDocs, 2.8,.06,.9, 0,.74,-1.5, 0x4a3a28); for (let i=0;i<5;i++) box(gDocs, .32,.045,.24, -1.1,.795+i*.047,-1.5, [0x7a2e2e,0x2e5b7a,0x2e7a4a,0x7a6a2e,0x5a2e7a][i]);
+const gSw = room(HOME.sw, 4.6, 4.6, 0x101418, 0x161c22, 0x7fa8ff);
+for (let i=0;i<2;i++){ const x = i?1.9:-1.9; box(gSw, .6,2.0,.8, x,1.0,-1.85, 0x0b0d10); for (let k=0;k<7;k++) box(gSw, .5,.035,.02, x,.4+k*.24,-1.44, 0x10301c, 0x1cff7a); }
+const onAir = box(gLobby, 1.0,.16,.06, 0,2.58,-3.16, 0x330a0a, 0x000000);
 
 /* ------------------------------------------------------------------ canvas panels (the screens you click) */
 const panels = [];
@@ -316,7 +316,7 @@ function endScreen(g, p){
 }
 
 /* ---- green room */
-const lobby = new Panel(gLobby, 1400, 900, 3.7, 0, 1.6, -4.44);
+const lobby = new Panel(gLobby, 1400, 900, 2.9, 0, 1.52, -3.17);
 lobby.draw = (g, p) => {
   header(g, p, 'DEAD AIR', 'green room');
   if (!S){ text(g, 'Create or join a room to begin.', 40, 180, '500 30px '+SANS, '#8aa0a8'); return; }
@@ -356,7 +356,7 @@ function wsOutput(){
   if (t.cmd==='ipconfig /release && ipconfig /renew') L.push('', 'Windows IP Configuration', ...cfg());
   return L;
 }
-const pWs = new Panel(gWs, 1400, 900, 3.0, 0, 1.8, -2.2);
+const pWs = new Panel(gWs, 1400, 900, 2.8, 0, 1.72, -2.2);
 pWs.draw = (g, p) => { header(g, p, 'GFX-01', 'workstation'); if (!S) return; if (endScreen(g,p)) return;
   g.fillStyle='#05080a'; g.fillRect(24,104,930,716); lines(g, wsOutput(), 44, 142, 29, '500 22px '+MONO, '#cfe8d6');
   const run = (cmd, a) => () => { term.ws.cmd = cmd; if (a) act(a); redrawAll(); };
@@ -378,7 +378,7 @@ function swOutput(){
   if (t.cmd==='show ip dhcp snooping') L.push('Switch DHCP snooping is disabled','DHCP snooping is configured on following VLANs:','none','DHCP snooping is operational on following VLANs:','none','','Interface                  Trusted    Rate limit (pps)','-----------------------    -------    ----------------');
   return L;
 }
-const pSw = new Panel(gSw, 1400, 900, 3.0, 0, 1.8, -2.2);
+const pSw = new Panel(gSw, 1400, 900, 2.8, 0, 1.72, -2.2);
 pSw.draw = (g, p) => { header(g, p, 'CR-SW1', 'server room'); if (!S) return; if (endScreen(g,p)) return;
   const t = term.sw; g.fillStyle='#05080a'; g.fillRect(24,104,930,716);
   const out = swOutput(); lines(g, out, 44, 136, out.length>26?24:26, '500 '+(out.length>26?19:21)+'px '+MONO, '#cfe8d6');
@@ -438,7 +438,7 @@ function binderPages(){
       '                            the smart plug on the coffee machine.','',
       'A second TP-Link address on this floor is somebody\'s own gear.'] } ];
 }
-const pDocs = new Panel(gDocs, 1400, 900, 3.0, 0, 1.8, -2.2);
+const pDocs = new Panel(gDocs, 1400, 900, 2.8, 0, 1.72, -2.2);
 pDocs.draw = (g, p) => { header(g, p, 'THE BINDER', 'docs'); if (!S) return; if (endScreen(g,p)) return;
   const pages = binderPages(), t = term.docs, pg = pages[t.page];
   g.fillStyle='#f1ead9'; g.fillRect(24,104,1352,632); text(g, pg.title, 56, 160, '700 32px '+SANS, '#2a2118'); g.fillStyle='#b9a98a'; g.fillRect(56,176,1288,2);
@@ -464,10 +464,10 @@ function hud(){ if (!S) return; $('hudCode').textContent = S.code; $('hudTime').
 
 /* ------------------------------------------------------------------ moving the player */
 let station = null, yaw = 0, pitch = 0;
-function goStation(role){ station = role; const h = HOME[role||'lobby']; rig.position.set(h.x + (role ? 0 : (Math.random()-.5)*2.4), 0, h.z + (role ? 0 : -.4)); rig.rotation.y = 0; yaw = 0; pitch = 0; redrawAll(); }
+function goStation(role){ station = role; const h = HOME[role||'lobby']; rig.position.set(h.x + (role ? 0 : (Math.random()-.5)*1.6), rig.position.y, h.z + (role ? 0 : -.2)); rig.rotation.y = 0; yaw = 0; pitch = 0; redrawAll(); }
 function hop(d){ const order = ['ws','docs','sw']; const i = order.indexOf(station); goStation(order[(i+d+3)%3]); audio.beep(520,.05); }
 goStation(null);
-function clampRoom(){ const h = HOME[station||'lobby'], lim = station ? 2.6 : 4.1; rig.position.x = Math.max(h.x-lim, Math.min(h.x+lim, rig.position.x)); rig.position.z = Math.max(h.z-lim+.9, Math.min(h.z+lim, rig.position.z)); }
+function clampRoom(){ const h = HOME[station||'lobby'], lim = station ? 1.9 : 2.8; rig.position.x = Math.max(h.x-lim, Math.min(h.x+lim, rig.position.x)); rig.position.z = Math.max(h.z-lim+.9, Math.min(h.z+lim, rig.position.z)); }
 
 /* ------------------------------------------------------------------ pointing and clicking */
 const ray = new THREE.Raycaster(), dot = new THREE.Mesh(new THREE.SphereGeometry(.012,12,12), new THREE.MeshBasicMaterial({ color:0xffffff })); dot.visible=false; scene.add(dot);
@@ -495,7 +495,7 @@ const ctrls = [0,1].map(i => { const c = renderer.xr.getController(i), g = rende
   c.addEventListener('selectstart', () => click(o.hit));
   c.addEventListener('squeezestart', () => voice.toggle());
   return o; });
-let snapArmed = true;
+let snapArmed = true, headAvg = 1.62, lift = 0;
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion(), _f = new THREE.Vector3(), _r = new THREE.Vector3();
 
 /* ------------------------------------------------------------------ other players */
@@ -519,17 +519,19 @@ setInterval(poseOut, 100);
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), .1), xr = renderer.xr.isPresenting, hits = [];
-  if (!xr){ camera.rotation.set(pitch, 0, 0, 'YXZ'); rig.rotation.y = yaw;
+  if (!xr){ camera.rotation.set(pitch, 0, 0, 'YXZ'); rig.rotation.y = yaw; rig.position.y = 0; lift = 0; headAvg = 1.62;
     const f = (keys.KeyW||keys.ArrowUp?1:0) - (keys.KeyS||keys.ArrowDown?1:0), s = (keys.KeyD||keys.ArrowRight?1:0) - (keys.KeyA||keys.ArrowLeft?1:0);
     if (f||s){ rig.position.x += (-Math.sin(yaw)*f + Math.cos(yaw)*s) * 2.2*dt; rig.position.z += (-Math.cos(yaw)*f - Math.sin(yaw)*s) * 2.2*dt; clampRoom(); }
     ray.setFromCamera(mouse, camera); const h = cast(ray.ray.origin.clone(), ray.ray.direction.clone()); hits.push(h); dot.visible = false;
     cv.style.cursor = h && h.idx>=0 && !h.panel.buttons[h.idx].off ? 'pointer' : 'grab';
   } else {
     let any = null;
+    camera.getWorldPosition(_o); headAvg += ((_o.y - rig.position.y) - headAvg) * Math.min(1, dt/1.2);
+    lift += ((headAvg < 1.4 ? 1.62 - headAvg : 0) - lift) * Math.min(1, dt*3); rig.position.y = lift;
     ctrls.forEach(o => { if (!o.live){ o.hit=null; return; } o.c.getWorldPosition(_o); o.c.getWorldQuaternion(_q); _d.set(0,0,-1).applyQuaternion(_q); o.hit = cast(_o.clone(), _d.clone()); o.line.scale.z = o.hit ? o.hit.dist : 3; hits.push(o.hit); if (o.hit) any = o.hit;
       const gp = o.src && o.src.gamepad; if (gp && gp.axes.length>=4){ const ax = gp.axes[2], ay = gp.axes[3];
         if (o.hand==='left' && (Math.abs(ax)>.15 || Math.abs(ay)>.15)){ camera.getWorldQuaternion(_q); _f.set(0,0,-1).applyQuaternion(_q); _f.y=0; _f.normalize(); _r.set(_f.z*-1,0,_f.x); rig.position.addScaledVector(_f, -ay*1.8*dt); rig.position.addScaledVector(_r, ax*1.8*dt); clampRoom(); }
-        if (o.hand==='right'){ if (Math.abs(ax)<.3) snapArmed = true; else if (snapArmed && Math.abs(ax)>.7){ snapArmed=false; camera.getWorldPosition(_o); const a = -Math.sign(ax)*Math.PI/6; rig.position.sub(_o); rig.position.applyAxisAngle(THREE.Object3D.DEFAULT_UP, a); rig.position.add(_o); rig.position.y = 0; rig.rotation.y += a; } } } });
+        if (o.hand==='right'){ if (Math.abs(ax)<.3) snapArmed = true; else if (snapArmed && Math.abs(ax)>.7){ snapArmed=false; camera.getWorldPosition(_o); const a = -Math.sign(ax)*Math.PI/6; rig.position.sub(_o); rig.position.applyAxisAngle(THREE.Object3D.DEFAULT_UP, a); rig.position.add(_o); rig.position.y = lift; rig.rotation.y += a; } } } });
     dot.visible = !!any; if (any) dot.position.copy(any.point);
   }
   setHover(hits);
