@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dead Air - IT Escape Room</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<style>
+  :root { --bg:#0b0f14; --ink:#e8f0f2; --dim:#8aa0a8; --go:#35d07f; --warn:#ff5d5d; --amber:#ffc857; --line:#22303a; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:16px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
+  canvas#gl { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  #menu { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:radial-gradient(ellipse at 50% 30%,#14222b,#070a0d 70%); z-index:10; padding:20px; }
+  #menu .card { width:min(460px,100%); background:#0f171d; border:1px solid var(--line); border-radius:14px; padding:26px; }
+  #menu h1 { margin:0 0 2px; font-size:34px; letter-spacing:.14em; }
+  #menu h1 span { color:var(--warn); }
+  #menu p { margin:0 0 18px; color:var(--dim); }
+  label { display:block; font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:var(--dim); margin:14px 0 6px; }
+  input { width:100%; padding:12px 14px; border-radius:9px; border:1px solid var(--line); background:#0a1116; color:var(--ink); font-size:18px; }
+  input#code { text-transform:uppercase; letter-spacing:.4em; text-align:center; font-family:ui-monospace,Menlo,Consolas,monospace; }
+  button { cursor:pointer; border:0; border-radius:9px; padding:13px 16px; font-size:16px; font-weight:700; color:#06120b; background:var(--go); }
+  button.alt { background:#1d2a33; color:var(--ink); }
+  button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:10px; margin-top:16px; }
+  .row > * { flex:1; }
+  .or { text-align:center; color:var(--dim); margin:16px 0 0; font-size:13px; }
+  #status { min-height:22px; margin-top:14px; color:var(--amber); font-size:14px; }
+  #hud { position:fixed; left:12px; top:12px; z-index:5; display:none; background:rgba(8,12,16,.78); border:1px solid var(--line); border-radius:10px; padding:10px 14px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:14px; max-width:min(520px,calc(100vw - 24px)); }
+  #hud b { color:var(--go); letter-spacing:.2em; }
+  #hud .t { font-size:22px; }
+  #hud .hint { color:var(--dim); font-family:inherit; font-size:12px; margin-top:6px; white-space:normal; }
+  #hud button { padding:6px 10px; font-size:12px; margin-top:8px; margin-right:6px; }
+  #VRButton { z-index:6 !important; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="menu"><div class="card">
+  <h1>DEAD <span>AIR</span></h1>
+  <p>Three engineers. Fifteen minutes to air. Half the control room just fell off the network.</p>
+  <label for="name">Your name</label>
+  <input id="name" maxlength="14" placeholder="Name" autocomplete="off">
+  <div class="row"><button id="create">Create a room</button></div>
+  <div class="or">or join one</div>
+  <label for="code">Room code</label>
+  <input id="code" maxlength="4" placeholder="ABCD" autocomplete="off">
+  <div class="row"><button id="join" class="alt">Join room</button></div>
+  <div id="status"></div>
+</div></div>
+
+<div id="hud">
+  <div>ROOM <b id="hudCode">----</b> &nbsp; <span class="t" id="hudTime">15:00</span> &nbsp; <span id="hudMic">mic off</span></div>
+  <div class="hint" id="hudHint">Click the screens. Drag to look. WASD to walk. M mutes your mic.</div>
+  <button id="copyLink" class="alt">Copy invite link</button><button id="micBtn" class="alt">Mute</button>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+
+/* ------------------------------------------------------------------ helpers */
+const $ = id => document.getElementById(id);
+const DUR = 15 * 60 * 1000;
+const ROLES = { ws:'Workstation', docs:'Docs', sw:'Server room' };
+const ROLE_BLURB = {
+  ws:'Sits at the broken graphics machine. Runs commands, reads out what it says.',
+  docs:'Holds the binder: network plan, patch map, runbooks. Knows what right looks like.',
+  sw:'Stands at the switch. Finds things by MAC and pulls the plug on a port.' };
+const COLORS = ['#35d07f','#ffc857','#5db7ff','#ff7ab6','#b48cff','#ff8a4c'];
+const qs = new URLSearchParams(location.search);
+function mulberry(a){ return function(){ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+const pad = (s,n) => (s+' '.repeat(n)).slice(0,n);
+const fmtTime = ms => { ms=Math.max(0,ms); const s=Math.ceil(ms/1000); return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); };
+const hex2 = r => Math.floor(r()*256).toString(16).padStart(2,'0');
+const macWin = m => m.match(/../g).join('-').toUpperCase();          // 50-C7-BF-1A-2B-3C
+const macCisco = m => m.match(/..../g).join('.');                     // 50c7.bf1a.2b3c
+const port = n => 'Gi1/0/' + n;
+
+/* ------------------------------------------------------------------ scenario
+   Everything about one round comes from the seed, so all three players
+   build the same network without sending it over the wire. */
+function scenario(seed){
+  const r = mulberry(seed);
+  const OUI = { intel:'001b21', pi:'b827eb', vmware:'000c29', tplink:'50c7bf', cisco:'001aa1' };
+  const mk = o => OUI[o] + hex2(r) + hex2(r) + hex2(r);
+  const desks = [
+    ['GFX-01 graphics','intel',1],['Audio desk','intel',1],['Playout server','vmware',1],['Replay op','intel',1],
+    ['Prompter','intel',1],['Director','intel',1],['Producer desk A','intel',1],['Camera CCU 1','intel',1],
+    ['Camera CCU 2','intel',1],['Tally controller','pi',1],['Coffee smart plug','tplink',0],['Office printer','intel',0],
+    ['Producer desk B','intel',0],['Intern desk','intel',0],['Edit bay 2','intel',0],['Green room','intel',0] ];
+  const nums = []; for (let i=1;i<=22;i++) nums.push(i);
+  for (let i=nums.length-1;i>0;i--){ const j=Math.floor(r()*(i+1)); [nums[i],nums[j]]=[nums[j],nums[i]]; }
+  const ports = {};
+  desks.forEach((d,i) => { ports[nums[i]] = { loc:d[0], mac:mk(d[1]), critical:!!d[2] }; });
+  ports[23] = { loc:'SRV-01 DHCP/DNS', mac:mk('vmware'), critical:true, infra:true };
+  ports[24] = { loc:'Uplink to core', mac:mk('cisco'), critical:true, infra:true, trunk:true };
+  const rogueSpots = ['Producer desk B','Intern desk','Edit bay 2','Green room'];
+  const rogueLoc = rogueSpots[Math.floor(r()*rogueSpots.length)];
+  let roguePort = 0, gfxPort = 0;
+  for (const n in ports){ if (ports[n].loc===rogueLoc) roguePort=+n; if (ports[n].loc==='GFX-01 graphics') gfxPort=+n; }
+  ports[roguePort].mac = mk('tplink'); ports[roguePort].rogue = true;
+  const trunkMacs = [mk('cisco'), mk('intel'), mk('vmware')];
+  const allLocs = desks.map(d=>d[0]);
+  return { ports, roguePort, rogueLoc, rogueMac:ports[roguePort].mac, gfxPort, gfxMac:ports[gfxPort].mac, trunkMacs, allLocs, badHost:100+Math.floor(r()*80), goodHost:100+Math.floor(r()*90), r };
+}
+function deskChoices(sc, n, seed){
+  const r = mulberry(seed*31 + n*977);
+  const right = sc.ports[n] ? sc.ports[n].loc : 'Spare (nothing patched)';
+  const pool = sc.allLocs.concat(['Spare (nothing patched)']).filter(l => l!==right);
+  const out = [right];
+  while (out.length<3){ const c = pool[Math.floor(r()*pool.length)]; if (!out.includes(c)) out.push(c); }
+  for (let i=out.length-1;i>0;i--){ const j=Math.floor(r()*(i+1)); [out[i],out[j]]=[out[j],out[i]]; }
+  return out;
+}
+
+/* ------------------------------------------------------------------ network
+   Star topology: everyone talks to the host, the host owns the game state.
+   PeerNet = real thing (WebRTC through the public PeerJS broker).
+   LocalNet = same-browser tabs, for testing (?net=local). */
+class LocalNet {
+  constructor(){ this.on=()=>{}; this.onLeave=()=>{}; this.kind='local'; }
+  _open(code){ this.ch = new BroadcastChannel('deadair-'+code); this.ch.onmessage = e => { const m=e.data; if (m.to!==this.myId && m.to!=='*') return; if (m.bye) this.onLeave(m.from); else this.on(m.from, m.d); };
+    addEventListener('beforeunload', () => this.ch.postMessage({to:this.isHost?'*':'host', from:this.myId, bye:1})); }
+  async host(code){ this.isHost=true; this.myId='host'; this.hostId='host'; this._open(code); }
+  async join(code){ this.isHost=false; this.myId='p'+Math.random().toString(36).slice(2,8); this.hostId='host'; this._open(code); }
+  toHost(d){ this.ch.postMessage({to:'host', from:this.myId, d}); }
+  toAll(d){ this.ch.postMessage({to:'*', from:this.myId, d}); }
+  voice(){ }
+}
+class PeerNet {
+  constructor(){ this.on=()=>{}; this.onLeave=()=>{}; this.conns=new Map(); this.calls=new Map(); this.kind='peer'; }
+  host(code){ this.isHost=true; return new Promise((res,rej) => {
+    const p = this.peer = new Peer('deadair-'+code);
+    p.on('open', id => { this.myId=id; this.hostId=id; res(); });
+    p.on('error', e => rej(e));
+    p.on('connection', c => { c.on('open', () => this.conns.set(c.peer,c)); c.on('data', d => this.on(c.peer,d)); c.on('close', () => { this.conns.delete(c.peer); this.onLeave(c.peer); }); });
+    this._calls(); }); }
+  join(code){ this.isHost=false; return new Promise((res,rej) => {
+    const p = this.peer = new Peer();
+    p.on('error', e => rej(e));
+    p.on('open', id => { this.myId=id; this.hostId='deadair-'+code;
+      const c = this.hc = p.connect(this.hostId, {reliable:true});
+      c.on('open', () => res()); c.on('data', d => this.on(this.hostId,d)); c.on('close', () => this.onLeave(this.hostId)); });
+    this._calls(); }); }
+  toHost(d){ if (this.hc && this.hc.open) this.hc.send(d); }
+  toAll(d){ for (const c of this.conns.values()) if (c.open) c.send(d); }
+  _calls(){ this.peer.on('call', call => { call.answer(voice.stream()); this._wire(call); }); }
+  _wire(call){ this.calls.set(call.peer, call); call.on('stream', s => voice.attach(call.peer, s)); call.on('close', () => { this.calls.delete(call.peer); voice.detach(call.peer); }); call.on('error', () => this.calls.delete(call.peer)); }
+  // full mesh for voice: the peer with the smaller id places the call
+  voice(ids){ for (const id of ids){ if (id===this.myId || this.calls.has(id) || !(this.myId < id)) continue; const call = this.peer.call(id, voice.stream()); if (call) this._wire(call); } }
+}
+
+/* ------------------------------------------------------------------ voice */
+const voice = { local:null, muted:false, els:new Map(), silent:null,
+  async init(){ try { this.local = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:true, noiseSuppression:true, autoGainControl:true } }); } catch(e){ this.local=null; } this.ui(); },
+  stream(){ if (this.local) return this.local; if (!this.silent){ const ac = audio.ctx(); this.silent = ac.createMediaStreamDestination().stream; } return this.silent; },
+  attach(id, s){ let a = this.els.get(id); if (!a){ a = new Audio(); a.autoplay = true; this.els.set(id,a); } a.srcObject = s; a.play().catch(()=>{}); },
+  detach(id){ const a=this.els.get(id); if (a){ a.srcObject=null; this.els.delete(id); } },
+  toggle(){ if (!this.local) return; this.muted=!this.muted; this.local.getAudioTracks().forEach(t => t.enabled=!this.muted); this.ui(); audio.beep(this.muted?300:700,.06); },
+  label(){ return !this.local ? 'NO MIC' : this.muted ? 'MUTED' : 'MIC ON'; },
+  ui(){ $('hudMic').textContent = this.label().toLowerCase(); $('micBtn').textContent = this.muted?'Unmute':'Mute'; if (typeof wrist!=='undefined') wrist.redraw(); } };
+
+const audio = { _c:null, ctx(){ if (!this._c) this._c = new (window.AudioContext||window.webkitAudioContext)(); if (this._c.state==='suspended') this._c.resume(); return this._c; },
+  beep(f=600,d=.08,type='sine',v=.08){ try { const c=this.ctx(), o=c.createOscillator(), g=c.createGain(); o.type=type; o.frequency.value=f; g.gain.setValueAtTime(v,c.currentTime); g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+d); o.connect(g).connect(c.destination); o.start(); o.stop(c.currentTime+d); } catch(e){} },
+  buzz(){ this.beep(110,.5,'sawtooth',.12); }, win(){ [523,659,784,1047].forEach((f,i)=>setTimeout(()=>this.beep(f,.3,'triangle',.1),i*140)); }, lose(){ [300,220,150].forEach((f,i)=>setTimeout(()=>this.beep(f,.5,'sawtooth',.1),i*300)); } };
+
+/* ------------------------------------------------------------------ game state (host owns it) */
+let net = null, S = null, SC = null, offset = 0, lastEvt = 0, myPhase = '';
+const hostNow = () => Date.now() + offset;
+const remaining = () => !S || S.phase==='lobby' ? DUR : DUR - ((S.phase==='live' ? hostNow() : S.endAt) - S.startAt) - S.penalty;
+const me = () => S && S.players[net.myId];
+const myRole = () => (me() && me().role) || null;
+
+function newState(code){ return { code, phase:'lobby', players:{}, seed:1, startAt:0, endAt:0, penalty:0, solo:false, rogueShut:false, lease:'bad', renewN:0, events:[], now:Date.now() }; }
+function evt(msg, pen=0){ S.penalty += pen*1000; S.events.push({ msg, pen, n:S.events.length+1 }); if (S.events.length>30) S.events.shift(); }
+function hostApply(pid, a){
+  const p = S.players[pid];
+  switch (a.a){
+    case 'hello': if (!p){ const used = Object.values(S.players).map(x=>x.color); S.players[pid] = { name:String(a.name||'Player').slice(0,14), color:COLORS.find(c=>!used.includes(c))||'#fff', role:null }; } break;
+    case 'role': if (p && S.phase==='lobby'){ const taken = Object.entries(S.players).find(([id,x]) => x.role===a.role && id!==pid); if (!taken) p.role = (p.role===a.role ? null : a.role); } break;
+    case 'solo': if (S.phase==='lobby') S.solo = !S.solo; break;
+    case 'start': { if (S.phase!=='lobby') break; const roles = Object.values(S.players).map(x=>x.role).filter(Boolean);
+      if (roles.length===3 || (S.solo && roles.length>=1)){ S.phase='live'; S.seed = 1 + Math.floor(Math.random()*1e9); S.startAt=Date.now(); S.penalty=0; S.rogueShut=false; S.lease='bad'; S.renewN=0; S.events=[]; evt('Fifteen minutes to air. GFX-01 cannot see the audio desk.'); } break; }
+    case 'shut': { if (S.phase!=='live') break; const sc = scenario(S.seed), d = sc.ports[a.port], right = d ? d.loc : 'Spare (nothing patched)';
+      if (a.desk!==right){ evt('Change control rejected: that is not what is patched to '+port(a.port)+'.', 30); break; }
+      if (!d){ evt(port(a.port)+' was a spare. Nothing happened.'); break; }
+      if (d.rogue){ if (!S.rogueShut){ S.rogueShut=true; evt(port(a.port)+' is shut. Something at '+d.loc+' just went dark.'); } break; }
+      if (d.infra){ evt('You shut '+port(a.port)+' ('+d.loc+'). The whole room dropped. Engineering brought it back.', 180); break; }
+      evt('You shut '+port(a.port)+'. That was '+d.loc+'. Engineering re-enabled it.', d.critical?90:45); break; }
+    case 'reload': if (S.phase==='live') evt('The switch was reloaded. Everything in the room went down while it booted.', 180); break;
+    case 'renew': if (S.phase==='live'){ S.renewN++; S.lease = S.rogueShut ? 'good' : 'bad'; } break;
+    case 'ping': if (S.phase==='live' && S.lease==='good'){ S.phase='won'; S.endAt=Date.now(); evt('GFX-01 can see the audio desk. You are on air.'); } break;
+    case 'reset': if (S.phase==='won'||S.phase==='lost'){ S.phase='lobby'; S.events=[]; S.penalty=0; } break;
+  }
+  pushState();
+}
+function act(a){ if (!net) return; if (net.isHost) hostApply(net.myId, a); else net.toHost({ t:'act', a }); }
+function pushState(){ S.now = Date.now(); net.toAll({ t:'state', s:S }); onState(S, true); }
+function onState(s, mine){
+  S = s; if (!mine) offset = s.now - Date.now();
+  if (!SC || SC.seed!==S.seed){ SC = scenario(S.seed); SC.seed = S.seed; }
+  const last = S.events.length ? S.events[S.events.length-1].n : 0;
+  if (last > lastEvt && S.phase==='live'){ const e = S.events[S.events.length-1]; if (e.pen) audio.buzz(); else audio.beep(880,.12); }
+  lastEvt = last;
+  if (S.phase !== myPhase){
+    if (S.phase==='live'){ term.ws = { cmd:'' }; term.sw = { cmd:'', sel:1, confirm:false }; term.docs = { page:0 }; goStation(myRole()); audio.beep(440,.4,'square',.06); }
+    if (S.phase==='lobby') goStation(null);
+    if (S.phase==='won') audio.win(); if (S.phase==='lost') audio.lose();
+    myPhase = S.phase;
+  }
+  net.voice(Object.keys(S.players));
+  syncAvatars(); redrawAll(); hud();
+}
+function wireNet(){
+  net.on = (from, m) => {
+    if (m.t==='pose'){ if (net.isHost){ m.id = from; net.toAll(m); } if (m.id!==net.myId) poseIn(m.id, m); return; }
+    if (net.isHost && m.t==='act') hostApply(from, m.a);
+    if (!net.isHost && m.t==='state') onState(m.s, false);
+  };
+  net.onLeave = id => { if (net.isHost){ if (S.players[id]){ delete S.players[id]; pushState(); } } else if (id===net.hostId){ $('hudHint').textContent = 'The host left, so this room is closed. Reload to start a new one.'; } };
+}
+setInterval(() => { if (!net || !S) return; if (net.isHost){ if (S.phase==='live' && remaining()<=0){ S.phase='lost'; S.endAt=Date.now(); evt('Dead air. The show went to black.'); } pushState(); } else { redrawTimers(); hud(); } }, 1000);
+
+/* ------------------------------------------------------------------ three.js scene */
+const renderer = new THREE.WebGLRenderer({ canvas:$('gl'), antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor');
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x05080b); scene.fog = new THREE.Fog(0x05080b, 14, 30);
+const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, .05, 60);
+const rig = new THREE.Group(); scene.add(rig); rig.add(camera); camera.position.set(0,1.6,0);
+scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x14181c, 1.1));
+addEventListener('resize', () => { if (renderer.xr.isPresenting) return; camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+const HOME = { lobby:new THREE.Vector3(0,0,0), ws:new THREE.Vector3(40,0,0), docs:new THREE.Vector3(80,0,0), sw:new THREE.Vector3(120,0,0) };
+function room(at, w, d, floorCol, wallCol, lightCol){
+  const g = new THREE.Group(); g.position.copy(at); scene.add(g);
+  const f = new THREE.Mesh(new THREE.PlaneGeometry(w,d), new THREE.MeshStandardMaterial({ color:floorCol, roughness:.95 })); f.rotation.x=-Math.PI/2; g.add(f);
+  const wm = new THREE.MeshStandardMaterial({ color:wallCol, roughness:.9, side:THREE.DoubleSide }), h=3.2;
+  [[0,h/2,-d/2,0,w],[0,h/2,d/2,Math.PI,w],[-w/2,h/2,0,Math.PI/2,d],[w/2,h/2,0,-Math.PI/2,d]].forEach(([x,y,z,ry,len]) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(len,h), wm); m.position.set(x,y,z); m.rotation.y=ry; g.add(m); });
+  const c = new THREE.Mesh(new THREE.PlaneGeometry(w,d), new THREE.MeshStandardMaterial({ color:0x0c1013 })); c.rotation.x=Math.PI/2; c.position.y=h; g.add(c);
+  const l = new THREE.PointLight(lightCol, 18, 12); l.position.set(0,2.7,0); g.add(l);
+  return g;
+}
+function box(g, w,h,d, x,y,z, col, emissive=0){ const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshStandardMaterial({ color:col, roughness:.8, emissive, emissiveIntensity:emissive?1:0 })); m.position.set(x,y,z); g.add(m); return m; }
+const gLobby = room(HOME.lobby, 9, 9, 0x1c3a2a, 0x244a36, 0xbfffd8);
+box(gLobby, 2.6,.45,.9, -2.6,.22,2.6, 0x3a2f2a); box(gLobby, 2.6,.5,.25, -2.6,.7,3.0, 0x3a2f2a); box(gLobby, 1,.4,.6, -2.6,.2,1.5, 0x15100e);
+const gWs = room(HOME.ws, 6, 6, 0x16191d, 0x1b222a, 0x9fd0ff);
+box(gWs, 2.8,.06,.9, 0,.74,-1.5, 0x2a2f36); box(gWs, .5,.9,.5, 1.9,.45,-1.6, 0x0d0f12, 0x0a2a1a);
+const gDocs = room(HOME.docs, 6, 6, 0x1d1915, 0x2a241c, 0xffd9a0);
+box(gDocs, 2.8,.06,.9, 0,.74,-1.5, 0x4a3a28); for (let i=0;i<5;i++) box(gDocs, .09,.32,.24, -2.2+i*.11,.93,-1.55, [0x7a2e2e,0x2e5b7a,0x2e7a4a,0x7a6a2e,0x5a2e7a][i]);
+const gSw = room(HOME.sw, 6, 6, 0x101418, 0x161c22, 0x7fa8ff);
+for (let i=0;i<2;i++){ const x = i?2.3:-2.3; box(gSw, .7,2.1,.9, x,1.05,-2.2, 0x0b0d10); for (let k=0;k<7;k++) box(gSw, .6,.035,.02, x,.4+k*.24,-1.74, 0x10301c, 0x1cff7a); }
+const onAir = box(gLobby, 1.3,.28,.08, 0,3.0,-4.42, 0x330a0a, 0x000000);
+
+/* ------------------------------------------------------------------ canvas panels (the screens you click) */
+const panels = [];
+class Panel {
+  constructor(parent, W, H, mw, x, y, z, ry=0){
+    this.W=W; this.H=H; this.cv = document.createElement('canvas'); this.cv.width=W; this.cv.height=H; this.g = this.cv.getContext('2d');
+    this.tex = new THREE.CanvasTexture(this.cv); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 4;
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(mw, mw*H/W), new THREE.MeshBasicMaterial({ map:this.tex, toneMapped:false }));
+    this.mesh.position.set(x,y,z); this.mesh.rotation.y = ry; this.mesh.userData.panel = this; parent.add(this.mesh);
+    this.buttons=[]; this.hover=-1; this.draw=()=>{}; this.clickable=true; panels.push(this);
+  }
+  redraw(){ const g=this.g; this.buttons=[]; g.setTransform(1,0,0,1,0,0); g.fillStyle='#0a0f13'; g.fillRect(0,0,this.W,this.H); this.draw(g,this); this.tex.needsUpdate=true; }
+  btn(x,y,w,h,label,fn,o={}){ const g=this.g, i=this.buttons.length, hot = this.hover===i && !o.off; this.buttons.push({x,y,w,h,fn,off:o.off});
+    g.fillStyle = o.off ? '#151c22' : hot ? (o.hot||'#3fe08e') : (o.bg||'#1c2a33'); rr(g,x,y,w,h,12); g.fill();
+    g.strokeStyle = o.off ? '#1e2830' : (o.line||'#35505f'); g.lineWidth=2; rr(g,x,y,w,h,12); g.stroke();
+    g.fillStyle = o.off ? '#4a5a63' : hot ? '#06120b' : (o.fg||'#e8f0f2'); g.font = (o.font||'600 26px ui-sans-serif,system-ui,sans-serif'); g.textAlign='center'; g.textBaseline='middle';
+    const lines = String(label).split('\n'); lines.forEach((t,k) => g.fillText(t, x+w/2, y+h/2 + (k-(lines.length-1)/2)*30)); g.textAlign='left'; g.textBaseline='alphabetic'; }
+  at(uv){ const px=uv.x*this.W, py=(1-uv.y)*this.H; for (let i=this.buttons.length-1;i>=0;i--){ const b=this.buttons[i]; if (px>=b.x&&px<=b.x+b.w&&py>=b.y&&py<=b.y+b.h) return i; } return -1; }
+}
+function rr(g,x,y,w,h,r){ g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); }
+const MONO = 'ui-monospace,Menlo,Consolas,"Liberation Mono",monospace', SANS = 'ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif';
+function text(g, s, x, y, font, col){ g.font=font; g.fillStyle=col; g.fillText(s,x,y); }
+function lines(g, arr, x, y, lh, font, col){ g.font=font; arr.forEach((l,i) => { let c=col, t=l; if (typeof l==='object'){ t=l.t; c=l.c; } g.fillStyle=c; g.fillText(t, x, y+i*lh); }); }
+function header(g, p, title, sub){
+  g.fillStyle='#101a21'; g.fillRect(0,0,p.W,84); g.fillStyle='#22303a'; g.fillRect(0,84,p.W,2);
+  text(g, title, 28, 54, '700 34px '+SANS, '#e8f0f2'); if (sub) text(g, sub, 30+g.measureText(title).width+ 20, 54, '500 22px '+SANS, '#8aa0a8');
+  const ms = remaining(), low = ms < 120000 && S && S.phase==='live';
+  g.textAlign='right'; text(g, fmtTime(ms), p.W-28, 60, '700 50px '+MONO, low?'#ff5d5d':'#ffc857'); g.textAlign='left';
+  p.timerBox = true;
+}
+function footer(g, p){
+  const y = p.H-64; g.fillStyle='#0d151b'; g.fillRect(0,y,p.W,64); g.fillStyle='#22303a'; g.fillRect(0,y,p.W,2);
+  const e = S && S.events.length ? S.events[S.events.length-1] : null;
+  if (e) text(g, (e.pen?'-'+fmtTime(e.pen*1000)+'  ':'')+e.msg, 28, y+40, '500 22px '+SANS, e.pen?'#ff7a7a':'#9fe8c0');
+  if (S && S.solo && S.phase==='live'){ p.btn(p.W-330, y+8, 150, 48, 'prev desk', () => hop(-1), {font:'600 20px '+SANS}); p.btn(p.W-170, y+8, 150, 48, 'next desk', () => hop(1), {font:'600 20px '+SANS}); }
+}
+function endScreen(g, p){
+  if (!S || (S.phase!=='won' && S.phase!=='lost')) return false;
+  const won = S.phase==='won'; g.fillStyle = won ? '#06170e' : '#190808'; g.fillRect(0,86,p.W,p.H-86);
+  g.textAlign='center'; text(g, won?'ON AIR':'DEAD AIR', p.W/2, 230, '800 120px '+SANS, won?'#35d07f':'#ff5d5d');
+  text(g, won ? 'Saved the show with '+fmtTime(remaining())+' on the clock.' : 'The clock ran out. The show went to black.', p.W/2, 300, '500 30px '+SANS, '#e8f0f2'); g.textAlign='left';
+  const sc = SC, why = [
+    'What happened: somebody plugged a home router into the wall jack at '+sc.rogueLoc+'.',
+    'It answered DHCP faster than SRV-01, so some machines got 192.168.0.x leases',
+    'and a gateway that leads nowhere. Machines that kept their old lease were fine.',
+    '',
+    'The fix you did: client shows the wrong DHCP server > ARP gives its MAC >',
+    'the switch MAC table gives the port ('+port(sc.roguePort)+') > shut that port > release/renew.',
+    '',
+    'The real-world prevention: DHCP snooping on the access switch, with only the',
+    'uplink and the real server port trusted. Then a rogue offer is dropped at the port.' ];
+  lines(g, why, 120, 380, 34, '500 25px '+SANS, '#b9c9cf');
+  p.btn(p.W/2-200, p.H-150, 400, 70, 'Back to the green room', () => act({a:'reset'}), {bg:'#1f3a2c', line:'#35d07f'});
+  return true;
+}
+
+/* ---- green room */
+const lobby = new Panel(gLobby, 1400, 900, 3.7, 0, 1.6, -4.44);
+lobby.draw = (g, p) => {
+  header(g, p, 'DEAD AIR', 'green room');
+  if (!S){ text(g, 'Create or join a room to begin.', 40, 180, '500 30px '+SANS, '#8aa0a8'); return; }
+  text(g, 'ROOM CODE', 40, 150, '600 22px '+SANS, '#8aa0a8'); text(g, S.code.split('').join(' '), 40, 232, '800 84px '+MONO, '#35d07f');
+  text(g, 'Friends open the same link and type this code.', 40, 276, '500 22px '+SANS, '#8aa0a8');
+  text(g, 'IN THE ROOM', 520, 150, '600 22px '+SANS, '#8aa0a8');
+  Object.entries(S.players).forEach(([id,pl],i) => { g.fillStyle=pl.color; g.beginPath(); g.arc(534, 186+i*40, 10, 0, 7); g.fill(); text(g, pl.name + (id===net.myId?' (you)':'') + (pl.role ? '  -  '+ROLES[pl.role] : '  -  no job yet'), 556, 195+i*40, '600 26px '+SANS, '#e8f0f2'); });
+  if (S.phase!=='lobby'){ text(g, S.phase==='live' ? 'Show in progress. '+fmtTime(remaining())+' to air.' : 'Round over.', 40, 420, '600 34px '+SANS, '#ffc857'); if (S.phase!=='live') p.btn(40, 460, 420, 80, 'Reset the room', () => act({a:'reset'})); footer(g,p); return; }
+  text(g, 'PICK YOUR JOB', 40, 372, '600 22px '+SANS, '#8aa0a8');
+  Object.keys(ROLES).forEach((r,i) => { const x = 40+i*446, holder = Object.entries(S.players).find(([,pl]) => pl.role===r), mine = holder && holder[0]===net.myId;
+    p.btn(x, 392, 426, 92, ROLES[r] + (holder ? '\n' + (mine?'you (tap to drop)':holder[1].name) : '\nopen'), () => act({a:'role', role:r}), { off: holder && !mine, bg: mine?'#1f3a2c':'#1c2a33', line: mine?'#35d07f':'#35505f', font:'700 28px '+SANS });
+    const words = ROLE_BLURB[r].split(' '); let ln='', yy=520; g.font='500 21px '+SANS; g.fillStyle='#8aa0a8'; words.forEach(w => { if (g.measureText(ln+w).width > 410){ g.fillText(ln, x+6, yy); yy+=28; ln=''; } ln += w+' '; }); g.fillText(ln, x+6, yy); });
+  const n = Object.values(S.players).filter(x=>x.role).length, ready = n===3 || (S.solo && n>=1);
+  p.btn(40, 660, 760, 120, ready ? 'GO LIVE' : (S.solo ? 'Pick a job to start' : 'Waiting for all three jobs ('+n+'/3)'), () => act({a:'start'}), { off:!ready, bg:'#7a1c1c', line:'#ff5d5d', hot:'#ff5d5d', font:'800 44px '+SANS });
+  p.btn(840, 660, 520, 120, 'Test mode: '+(S.solo?'ON':'off')+'\nstart short-handed, hop desks', () => act({a:'solo'}), { bg:S.solo?'#3a321c':'#1c2a33', line:S.solo?'#ffc857':'#35505f', font:'600 24px '+SANS });
+  text(g, 'Trigger clicks. Left stick walks, right stick turns. Squeeze grip to mute or unmute your mic.', 40, 826, '500 22px '+SANS, '#8aa0a8');
+};
+
+/* ---- terminals */
+const term = { ws:{cmd:''}, sw:{cmd:'', sel:1, confirm:false}, docs:{page:0} };
+function wsOutput(){
+  const sc = SC, good = S.lease==='good', t = term.ws, L = [];
+  const ip = good ? '10.10.10.'+sc.goodHost : '192.168.0.'+(100 + (sc.badHost + S.renewN*7) % 90);
+  const gw = good ? '10.10.10.1' : '192.168.0.1', dh = good ? '10.10.10.5' : '192.168.0.1';
+  const cfg = () => ['','Ethernet adapter Ethernet:','','   Connection-specific DNS Suffix  . : '+(good?'studio.lan':'lan'),'   Description . . . . . . . . . . . : Intel(R) I219-LM',
+    '   Physical Address. . . . . . . . . : '+macWin(sc.gfxMac),'   DHCP Enabled. . . . . . . . . . . : Yes','   IPv4 Address. . . . . . . . . . . : '+ip+'(Preferred)','   Subnet Mask . . . . . . . . . . . : 255.255.255.0',
+    '   Lease Obtained. . . . . . . . . . : '+(S.renewN?'just now':'today, 7:52 AM'),'   Default Gateway . . . . . . . . . : '+gw,'   DHCP Server . . . . . . . . . . . : '+dh,'   DNS Servers . . . . . . . . . . . : '+dh];
+  if (!t.cmd) return ['Microsoft Windows [Version 10.0.19045]','','GFX-01 is the graphics machine. It cannot reach the','audio desk at 10.10.10.20 and nobody knows why.','','Pick a command on the right.'];
+  L.push('C:\\Users\\gfx> '+t.cmd);
+  if (t.cmd==='ipconfig /all') L.push('', 'Windows IP Configuration','','   Host Name . . . . . . . . . . . . : GFX-01', ...cfg());
+  if (t.cmd==='arp -a'){ L.push('', 'Interface: '+ip+' --- 0x7', '  Internet Address      Physical Address      Type');
+    if (good) L.push('  '+pad('10.10.10.1',22)+pad(macWin(sc.ports[24].mac).toLowerCase(),22)+'dynamic', '  '+pad('10.10.10.5',22)+pad(macWin(sc.ports[23].mac).toLowerCase(),22)+'dynamic', '  '+pad('10.10.10.255',22)+pad('ff-ff-ff-ff-ff-ff',22)+'static');
+    else L.push('  '+pad('192.168.0.1',22)+pad(macWin(sc.rogueMac).toLowerCase(),22)+'dynamic', '  '+pad('192.168.0.255',22)+pad('ff-ff-ff-ff-ff-ff',22)+'static', '  '+pad('224.0.0.22',22)+pad('01-00-5e-00-00-16',22)+'static'); }
+  if (t.cmd==='ping 10.10.10.20'){ L.push('', 'Pinging 10.10.10.20 with 32 bytes of data:');
+    if (good) L.push(...Array(4).fill('Reply from 10.10.10.20: bytes=32 time<1ms TTL=128'), '', 'Ping statistics for 10.10.10.20:', '    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss),');
+    else L.push(...Array(4).fill('Request timed out.'), '', 'Ping statistics for 10.10.10.20:', '    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss),'); }
+  if (t.cmd==='ipconfig /release && ipconfig /renew') L.push('', 'Windows IP Configuration', ...cfg());
+  return L;
+}
+const pWs = new Panel(gWs, 1400, 900, 3.0, 0, 1.8, -2.2);
+pWs.draw = (g, p) => { header(g, p, 'GFX-01', 'workstation'); if (!S) return; if (endScreen(g,p)) return;
+  g.fillStyle='#05080a'; g.fillRect(24,104,930,716); lines(g, wsOutput(), 44, 142, 29, '500 22px '+MONO, '#cfe8d6');
+  const run = (cmd, a) => () => { term.ws.cmd = cmd; if (a) act(a); redrawAll(); };
+  const B = [['ipconfig /all'],['arp -a'],['ping 10.10.10.20\n(audio desk)', 'ping 10.10.10.20', {a:'ping'}],['ipconfig /release\n&& /renew', 'ipconfig /release && ipconfig /renew', {a:'renew'}],['cls','']];
+  B.forEach((b,i) => p.btn(980, 110+i*112, 396, 96, b[0], run(b[1]===undefined?b[0]:b[1], b[2]), {font:'600 26px '+MONO}));
+  footer(g,p); };
+
+function swOutput(){
+  const sc = SC, t = term.sw, L = [];
+  if (!t.cmd) return ['CR-SW1 line con 0','','Access switch for the control room, VLAN 10.','Nobody ever labelled the ports.','','Pick a command on the right.'];
+  L.push('CR-SW1# '+t.cmd);
+  if (t.cmd==='show mac address-table'){ L.push('          Mac Address Table','-------------------------------------------','Vlan    Mac Address       Type        Ports','----    -----------       --------    -----');
+    const rows = []; for (const n in sc.ports){ if (sc.ports[n].rogue && S.rogueShut) continue; rows.push([macCisco(sc.ports[n].mac), port(n)]); }
+    sc.trunkMacs.forEach(m => rows.push([macCisco(m), port(24)])); rows.sort((a,b) => a[0]<b[0]?-1:1);
+    rows.forEach(r => L.push('  10    '+pad(r[0],18)+pad('DYNAMIC',12)+r[1])); L.push('Total Mac Addresses for this criterion: '+rows.length); }
+  if (t.cmd==='show interfaces status'){ L.push(pad('Port',11)+pad('Name',8)+pad('Status',14)+pad('Vlan',8)+pad('Duplex',8)+'Speed');
+    for (let n=1;n<=24;n++){ const d = sc.ports[n], st = !d ? 'notconnect' : (d.rogue && S.rogueShut) ? 'disabled' : 'connected';
+      L.push({ t: pad(port(n),11)+pad('',8)+pad(st,14)+pad(d&&d.trunk?'trunk':'10',8)+pad(st==='connected'?'a-full':'auto',8)+(st==='connected'?'a-1000':'auto'), c: n===t.sel?'#ffc857':'#cfe8d6' }); } }
+  if (t.cmd==='show ip dhcp snooping') L.push('Switch DHCP snooping is disabled','DHCP snooping is configured on following VLANs:','none','DHCP snooping is operational on following VLANs:','none','','Interface                  Trusted    Rate limit (pps)','-----------------------    -------    ----------------');
+  return L;
+}
+const pSw = new Panel(gSw, 1400, 900, 3.0, 0, 1.8, -2.2);
+pSw.draw = (g, p) => { header(g, p, 'CR-SW1', 'server room'); if (!S) return; if (endScreen(g,p)) return;
+  const t = term.sw; g.fillStyle='#05080a'; g.fillRect(24,104,930,716);
+  const out = swOutput(); lines(g, out, 44, 136, out.length>26?24:26, '500 '+(out.length>26?19:21)+'px '+MONO, '#cfe8d6');
+  if (t.confirm){ g.fillStyle='rgba(5,8,10,.94)'; g.fillRect(24,104,1352,716);
+    text(g, 'CHANGE CONTROL', 70, 180, '700 30px '+SANS, '#ffc857'); text(g, 'You are about to shut '+port(t.sel)+'. Confirm what is patched to it.', 70, 228, '500 26px '+SANS, '#e8f0f2');
+    text(g, 'The patch map is in the binder. Guessing costs time.', 70, 266, '500 22px '+SANS, '#8aa0a8');
+    deskChoices(SC, t.sel, S.seed).forEach((d,i) => p.btn(70, 310+i*110, 800, 92, d, () => { t.confirm=false; act({a:'shut', port:t.sel, desk:d}); redrawAll(); }, {font:'600 30px '+SANS}));
+    p.btn(920, 310, 400, 92, 'Cancel', () => { t.confirm=false; redrawAll(); }); footer(g,p); return; }
+  const run = cmd => () => { t.cmd = cmd; redrawAll(); };
+  ['show mac address-table','show interfaces status','show ip dhcp snooping'].forEach((c,i) => p.btn(980, 110+i*88, 396, 76, c, run(c), {font:'600 23px '+MONO}));
+  text(g, 'SELECTED PORT', 984, 412, '600 20px '+SANS, '#8aa0a8');
+  p.btn(980, 426, 92, 84, '-', () => { t.sel = t.sel<=1?24:t.sel-1; redrawAll(); }, {font:'800 44px '+SANS}); p.btn(1284, 426, 92, 84, '+', () => { t.sel = t.sel>=24?1:t.sel+1; redrawAll(); }, {font:'800 44px '+SANS});
+  g.textAlign='center'; text(g, port(t.sel), 1178, 482, '700 38px '+MONO, '#ffc857'); g.textAlign='left';
+  p.btn(980, 526, 190, 60, '- 5', () => { t.sel = ((t.sel-1+19)%24)+1; redrawAll(); }, {font:'600 22px '+SANS}); p.btn(1186, 526, 190, 60, '+ 5', () => { t.sel = ((t.sel-1+5)%24)+1; redrawAll(); }, {font:'600 22px '+SANS});
+  p.btn(980, 606, 396, 88, 'shutdown this port', () => { t.confirm=true; redrawAll(); }, {bg:'#3a321c', line:'#ffc857', hot:'#ffc857', font:'700 26px '+MONO});
+  p.btn(980, 712, 396, 88, 'reload switch', () => act({a:'reload'}), {bg:'#3a1c1c', line:'#ff5d5d', hot:'#ff5d5d', font:'700 26px '+MONO});
+  footer(g,p); };
+
+/* ---- the binder */
+function binderPages(){
+  const sc = SC, map = []; for (let n=1;n<=24;n++){ const d = sc.ports[n]; map.push(pad(port(n),10)+pad('CR-'+String(n).padStart(2,'0'),8)+(d?d.loc:'spare')); }
+  return [
+    { title:'1  Network plan', mono:true, body:[
+      'CONTROL ROOM          VLAN 10         10.10.10.0 /24   (mask 255.255.255.0)','',
+      'Default gateway       10.10.10.1      core router, reached over the uplink',
+      'DHCP + DNS server     10.10.10.5      SRV-01, the ONLY DHCP server on this floor',
+      'DHCP scope            10.10.10.100 to 10.10.10.199','',
+      'Static addresses',
+      '  Audio desk          10.10.10.20',
+      '  Playout server      10.10.10.30',
+      '  Replay              10.10.10.40','',
+      'Everything else, GFX-01 included, takes its address from DHCP.','',
+      'A healthy machine here shows: an address 10.10.10.1xx, gateway 10.10.10.1,',
+      'DHCP server 10.10.10.5, DNS 10.10.10.5. Anything else is not ours.'] },
+    { title:'2  What kind of broken is it?', body:[
+      'Whole room dark, switch fans silent.  >  Power or uplink. Call engineering, nothing here helps.','',
+      'One machine down, no link light.  >  Cable or port. Look at the port status on the switch.','',
+      'Two machines taking turns dropping, "duplicate address" popups.  >  IP conflict.','   Find both by MAC and fix the static one.','',
+      'Can ping addresses but not names.  >  DNS. Check SRV-01.','',
+      'Some machines fine, others cannot reach anything, and the broken ones have an address,','   gateway or DHCP server that is NOT in our plan.  >  Rogue DHCP server. Runbook R-7, next page.','',
+      'Hint for whoever is asking: have the workstation read you its IP, its default gateway','and its DHCP server, word for word, before anybody touches anything.'] },
+    { title:'3  Runbook R-7: rogue DHCP server', body:[
+      '1.  On an affected machine, note the DHCP Server address it reports.','',
+      '2.  On the same machine, look that address up in the ARP table to get its MAC address.','',
+      '3.  On the access switch, find that MAC in the MAC address table. That gives the port.','       Windows writes a MAC as   50-C7-BF-1A-2B-3C','       The switch writes it as   50c7.bf1a.2b3c     Same twelve digits, different punctuation.','',
+      '4.  Shut that ONE access port. Change control wants the location read out first: page 4.','',
+      '5.  Back on the machine: release and renew. It should come back with a 10.10.10.1xx address.','',
+      '6.  Prove it: ping the audio desk.','',
+      'NEVER shut Gi1/0/24 (uplink) or Gi1/0/23 (SRV-01). NEVER reload the switch during a show.','A match on the first six digits only is not a match. Other gear shares a maker.'] },
+    { title:'4  Patch map: switch port > wall jack > what is there', mono:true, cols:map },
+    { title:'5  MAC maker prefixes (first six digits)', mono:true, body:[
+      '00:1B:21   Intel            desktop and server network cards',
+      '00:0C:29   VMware           virtual machines (SRV-01, playout)',
+      'B8:27:EB   Raspberry Pi     the tally controller',
+      '00:1A:A1   Cisco            our switches and the core router',
+      '50:C7:BF   TP-Link          home routers, smart plugs. We own exactly one:',
+      '                            the smart plug on the coffee machine.','',
+      'A second TP-Link address on this floor is somebody\'s own gear.'] } ];
+}
+const pDocs = new Panel(gDocs, 1400, 900, 3.0, 0, 1.8, -2.2);
+pDocs.draw = (g, p) => { header(g, p, 'THE BINDER', 'docs'); if (!S) return; if (endScreen(g,p)) return;
+  const pages = binderPages(), t = term.docs, pg = pages[t.page];
+  g.fillStyle='#f1ead9'; g.fillRect(24,104,1352,632); text(g, pg.title, 56, 160, '700 32px '+SANS, '#2a2118'); g.fillStyle='#b9a98a'; g.fillRect(56,176,1288,2);
+  if (pg.cols){ text(g, pad('Port',10)+pad('Jack',8)+'Location', 56, 212, '700 21px '+MONO, '#6a5a44'); text(g, pad('Port',10)+pad('Jack',8)+'Location', 716, 212, '700 21px '+MONO, '#6a5a44');
+    lines(g, pg.cols.slice(0,12), 56, 250, 39, '500 22px '+MONO, '#2a2118'); lines(g, pg.cols.slice(12), 716, 250, 39, '500 22px '+MONO, '#2a2118'); }
+  else lines(g, pg.body, 56, 222, 32, '500 '+(pg.mono?'21px '+MONO:'24px '+SANS), '#2a2118');
+  p.btn(24, 752, 300, 72, 'previous page', () => { t.page = (t.page+pages.length-1)%pages.length; audio.beep(500,.04); redrawAll(); }, {off:false});
+  g.textAlign='center'; text(g, 'page '+(t.page+1)+' of '+pages.length, 700, 798, '600 26px '+SANS, '#8aa0a8'); g.textAlign='left';
+  p.btn(1076, 752, 300, 72, 'next page', () => { t.page = (t.page+1)%pages.length; audio.beep(600,.04); redrawAll(); });
+  footer(g,p); };
+
+/* ---- wrist clock (left controller) */
+const wrist = new Panel(scene, 420, 200, .16, 0, 0, 0); wrist.clickable = false; wrist.mesh.visible = false;
+wrist.draw = (g, p) => { g.fillStyle='#0d151b'; g.fillRect(0,0,p.W,p.H); const ms = remaining(); g.textAlign='center';
+  text(g, fmtTime(ms), p.W/2, 104, '800 96px '+MONO, ms<120000 && S && S.phase==='live' ? '#ff5d5d' : '#ffc857');
+  text(g, voice.label()+(S?'   '+S.code:''), p.W/2, 168, '700 34px '+SANS, voice.muted||!voice.local ? '#ff7a7a' : '#35d07f'); g.textAlign='left'; };
+
+function redrawAll(){ if (S && (!SC || SC.seed!==S.seed)){ SC = scenario(S.seed); SC.seed = S.seed; }
+  // only repaint the screen you are standing at (plus the wrist clock): big canvas uploads are not free on a headset
+  const here = { ws:pWs, docs:pDocs, sw:pSw }[station] || lobby; here.redraw(); wrist.redraw(); onAir.material.emissive.setHex(S && S.phase==='live' ? 0xff2020 : S && S.phase==='won' ? 0x20ff70 : 0x000000); }
+function redrawTimers(){ if (S && S.phase==='live') redrawAll(); else wrist.redraw(); }
+function hud(){ if (!S) return; $('hudCode').textContent = S.code; $('hudTime').textContent = fmtTime(remaining()); }
+
+/* ------------------------------------------------------------------ moving the player */
+let station = null, yaw = 0, pitch = 0;
+function goStation(role){ station = role; const h = HOME[role||'lobby']; rig.position.set(h.x + (role ? 0 : (Math.random()-.5)*2.4), 0, h.z + (role ? 0 : -.4)); rig.rotation.y = 0; yaw = 0; pitch = 0; redrawAll(); }
+function hop(d){ const order = ['ws','docs','sw']; const i = order.indexOf(station); goStation(order[(i+d+3)%3]); audio.beep(520,.05); }
+goStation(null);
+function clampRoom(){ const h = HOME[station||'lobby'], lim = station ? 2.6 : 4.1; rig.position.x = Math.max(h.x-lim, Math.min(h.x+lim, rig.position.x)); rig.position.z = Math.max(h.z-lim+.9, Math.min(h.z+lim, rig.position.z)); }
+
+/* ------------------------------------------------------------------ pointing and clicking */
+const ray = new THREE.Raycaster(), dot = new THREE.Mesh(new THREE.SphereGeometry(.012,12,12), new THREE.MeshBasicMaterial({ color:0xffffff })); dot.visible=false; scene.add(dot);
+const pointers = []; // {origin(), dir(), hit:{panel,idx}}
+function cast(o, d){ ray.set(o, d); ray.far = 12; const hits = ray.intersectObjects(panels.filter(p=>p.clickable).map(p=>p.mesh), false); if (!hits.length) return null; const h = hits[0], p = h.object.userData.panel; return { panel:p, idx:p.at(h.uv), point:h.point, dist:h.distance }; }
+function click(hit){ if (!hit || hit.idx<0) return; const b = hit.panel.buttons[hit.idx]; if (!b || b.off) return; audio.beep(660,.05); b.fn(); }
+function setHover(list){ panels.forEach(p => { const h = list.find(x => x && x.panel===p && x.idx>=0); const i = h ? h.idx : -1; if (i!==p.hover){ p.hover=i; p.redraw(); } }); }
+
+// desktop mouse
+const mouse = new THREE.Vector2(9,9); let down = null, keys = {};
+const cv = $('gl');
+cv.addEventListener('pointermove', e => { mouse.set(e.clientX/innerWidth*2-1, -(e.clientY/innerHeight*2-1)); if (down){ const dx=e.clientX-down.lx, dy=e.clientY-down.ly; down.lx=e.clientX; down.ly=e.clientY; down.moved += Math.abs(dx)+Math.abs(dy); if (down.moved>6){ yaw -= dx*.004; pitch = Math.max(-1.2, Math.min(1.2, pitch - dy*.004)); } } });
+cv.addEventListener('pointerdown', e => { down = { lx:e.clientX, ly:e.clientY, moved:0 }; mouse.set(e.clientX/innerWidth*2-1, -(e.clientY/innerHeight*2-1)); });
+addEventListener('pointerup', () => { if (down && down.moved<=6 && !renderer.xr.isPresenting){ ray.setFromCamera(mouse, camera); click(cast(ray.ray.origin.clone(), ray.ray.direction.clone())); } down=null; });
+addEventListener('keydown', e => { if (e.target.tagName==='INPUT') return; keys[e.code]=true; if (e.code==='KeyM') voice.toggle(); if (S && S.solo && S.phase==='live'){ if (e.code==='Digit1') goStation('ws'); if (e.code==='Digit2') goStation('docs'); if (e.code==='Digit3') goStation('sw'); } });
+addEventListener('keyup', e => keys[e.code]=false);
+
+// Quest Touch controllers: trigger = click, grip = mic mute, left stick = walk, right stick = snap turn
+const ctrls = [0,1].map(i => { const c = renderer.xr.getController(i), g = renderer.xr.getControllerGrip(i); rig.add(c); rig.add(g);
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0,0,-1)]), new THREE.LineBasicMaterial({ color:0x9fe8c0 })); line.scale.z = 3; c.add(line);
+  const hand = new THREE.Mesh(new THREE.BoxGeometry(.05,.03,.11), new THREE.MeshStandardMaterial({ color:0x2a3138 })); g.add(hand);
+  const o = { c, g, line, hand: 'none', hit:null, live:false };
+  c.addEventListener('connected', e => { o.hand = e.data.handedness; o.src = e.data; o.live = true; line.visible = e.data.targetRayMode==='tracked-pointer'; if (o.hand==='left'){ g.add(wrist.mesh); wrist.mesh.position.set(0,.06,.04); wrist.mesh.rotation.set(-1.1,0,0); wrist.mesh.visible = true; wrist.redraw(); } });
+  c.addEventListener('disconnected', () => { o.live=false; });
+  c.addEventListener('selectstart', () => click(o.hit));
+  c.addEventListener('squeezestart', () => voice.toggle());
+  return o; });
+let snapArmed = true;
+const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion(), _f = new THREE.Vector3(), _r = new THREE.Vector3();
+
+/* ------------------------------------------------------------------ other players */
+const avatars = new Map();
+function label(name, color){ const c = document.createElement('canvas'); c.width=256; c.height=64; const g = c.getContext('2d'); g.font='700 34px '+SANS; g.textAlign='center'; g.fillStyle=color; g.fillText(name,128,44); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map:new THREE.CanvasTexture(c), depthTest:false })); s.scale.set(.6,.15,1); return s; }
+function syncAvatars(){ if (!S) return;
+  for (const [id, a] of avatars) if (!S.players[id] || id===net.myId){ scene.remove(a.root); avatars.delete(id); }
+  for (const id in S.players){ if (id===net.myId || avatars.has(id)) continue; const pl = S.players[id], root = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color:pl.color, roughness:.6 });
+    const head = new THREE.Mesh(new THREE.SphereGeometry(.12,20,16), mat), visor = new THREE.Mesh(new THREE.BoxGeometry(.17,.06,.06), new THREE.MeshStandardMaterial({ color:0x0b0f14 })); visor.position.set(0,.01,-.1); head.add(visor);
+    const tag = label(pl.name, pl.color); tag.position.y = .25; head.add(tag);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(.14,.1,.5,12), mat);
+    const l = new THREE.Mesh(new THREE.SphereGeometry(.045,12,10), mat), r = l.clone(); root.add(head, body, l, r); head.position.set(0,-10,0); scene.add(root);
+    avatars.set(id, { root, head, body, l, r, t:{} }); } }
+function poseIn(id, m){ const a = avatars.get(id); if (!a) return; a.t = m; }
+function poseOut(){ if (!net || !S) return; camera.getWorldPosition(_o); camera.getWorldQuaternion(_q); const m = { t:'pose', h:[_o.x,_o.y,_o.z,_q.x,_q.y,_q.z,_q.w].map(v=>+v.toFixed(3)) };
+  ctrls.forEach(o => { if (o.live && renderer.xr.isPresenting && (o.hand==='left'||o.hand==='right')){ o.g.getWorldPosition(_d); m[o.hand==='left'?'l':'r'] = [_d.x,_d.y,_d.z].map(v=>+v.toFixed(3)); } });
+  if (net.isHost){ m.id = net.myId; net.toAll(m); } else net.toHost(m); }
+setInterval(poseOut, 100);
+
+/* ------------------------------------------------------------------ frame loop */
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), .1), xr = renderer.xr.isPresenting, hits = [];
+  if (!xr){ camera.rotation.set(pitch, 0, 0, 'YXZ'); rig.rotation.y = yaw;
+    const f = (keys.KeyW||keys.ArrowUp?1:0) - (keys.KeyS||keys.ArrowDown?1:0), s = (keys.KeyD||keys.ArrowRight?1:0) - (keys.KeyA||keys.ArrowLeft?1:0);
+    if (f||s){ rig.position.x += (-Math.sin(yaw)*f + Math.cos(yaw)*s) * 2.2*dt; rig.position.z += (-Math.cos(yaw)*f - Math.sin(yaw)*s) * 2.2*dt; clampRoom(); }
+    ray.setFromCamera(mouse, camera); const h = cast(ray.ray.origin.clone(), ray.ray.direction.clone()); hits.push(h); dot.visible = false;
+    cv.style.cursor = h && h.idx>=0 && !h.panel.buttons[h.idx].off ? 'pointer' : 'grab';
+  } else {
+    let any = null;
+    ctrls.forEach(o => { if (!o.live){ o.hit=null; return; } o.c.getWorldPosition(_o); o.c.getWorldQuaternion(_q); _d.set(0,0,-1).applyQuaternion(_q); o.hit = cast(_o.clone(), _d.clone()); o.line.scale.z = o.hit ? o.hit.dist : 3; hits.push(o.hit); if (o.hit) any = o.hit;
+      const gp = o.src && o.src.gamepad; if (gp && gp.axes.length>=4){ const ax = gp.axes[2], ay = gp.axes[3];
+        if (o.hand==='left' && (Math.abs(ax)>.15 || Math.abs(ay)>.15)){ camera.getWorldQuaternion(_q); _f.set(0,0,-1).applyQuaternion(_q); _f.y=0; _f.normalize(); _r.set(_f.z*-1,0,_f.x); rig.position.addScaledVector(_f, -ay*1.8*dt); rig.position.addScaledVector(_r, ax*1.8*dt); clampRoom(); }
+        if (o.hand==='right'){ if (Math.abs(ax)<.3) snapArmed = true; else if (snapArmed && Math.abs(ax)>.7){ snapArmed=false; camera.getWorldPosition(_o); const a = -Math.sign(ax)*Math.PI/6; rig.position.sub(_o); rig.position.applyAxisAngle(THREE.Object3D.DEFAULT_UP, a); rig.position.add(_o); rig.position.y = 0; rig.rotation.y += a; } } } });
+    dot.visible = !!any; if (any) dot.position.copy(any.point);
+  }
+  setHover(hits);
+  for (const a of avatars.values()){ const t = a.t; if (!t.h) continue; a.head.position.lerp(_o.set(t.h[0],t.h[1],t.h[2]), .35); a.head.quaternion.slerp(_q.set(t.h[3],t.h[4],t.h[5],t.h[6]), .35); a.body.position.set(a.head.position.x, a.head.position.y-.45, a.head.position.z);
+    a.l.visible = !!t.l; a.r.visible = !!t.r; if (t.l) a.l.position.lerp(_d.set(t.l[0],t.l[1],t.l[2]), .4); if (t.r) a.r.position.lerp(_d.set(t.r[0],t.r[1],t.r[2]), .4); }
+  renderer.render(scene, camera);
+});
+
+/* ------------------------------------------------------------------ menu: create / join */
+const say = t => $('status').textContent = t;
+try { $('name').value = localStorage.getItem('deadair-name') || ''; } catch(e){}
+if (qs.get('room')) $('code').value = qs.get('room').toUpperCase().slice(0,4);
+if (qs.get('name')) $('name').value = qs.get('name');
+const newCode = () => Array.from({length:4}, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random()*24)]).join('');
+async function enter(hosting){
+  const name = ($('name').value.trim() || 'Player').slice(0,14); try { localStorage.setItem('deadair-name', name); } catch(e){}
+  let code = hosting ? (qs.get('code') || newCode()) : $('code').value.trim().toUpperCase();
+  if (!hosting && !/^[A-Z]{4}$/.test(code)) return say('Type the four-letter room code.');
+  $('create').disabled = $('join').disabled = true; audio.ctx();
+  say('Asking for your microphone...'); await voice.init();
+  say(hosting ? 'Opening a room...' : 'Finding room '+code+'...');
+  const mk = () => qs.get('net')==='local' ? new LocalNet() : new PeerNet();
+  try {
+    if (hosting){ for (let tries=0; ; tries++){ net = mk(); wireNet(); try { await net.host(code); break; } catch(e){ if (e && e.type==='unavailable-id' && tries<4){ code = newCode(); continue; } throw e; } }
+      S = newState(code); hostApply(net.myId, { a:'hello', name }); }
+    else { net = mk(); wireNet(); await Promise.race([net.join(code), new Promise((_,rej) => setTimeout(() => rej({type:'timeout'}), 15000))]); net.toHost({ t:'act', a:{ a:'hello', name } }); S = S || newState(code); }
+  } catch(e){ $('create').disabled = $('join').disabled = false; net = null; S = null;
+    return say(e && e.type==='peer-unavailable' ? 'No room with that code. Check it with whoever made the room.' : e && e.type==='timeout' ? 'Could not reach that room. Check the code and try again.' : 'Could not connect ('+((e&&e.type)||'network')+'). Try again.'); }
+  $('menu').style.display='none'; $('hud').style.display='block'; history.replaceState(null,'','?room='+code+(qs.get('net')?'&net='+qs.get('net'):''));
+  redrawAll(); hud(); voice.ui();
+  if (navigator.xr) document.body.appendChild(VRButton.createButton(renderer));
+}
+$('create').onclick = () => enter(true); $('join').onclick = () => enter(false);
+$('code').addEventListener('keydown', e => { if (e.key==='Enter') enter(false); });
+$('micBtn').onclick = () => voice.toggle();
+$('copyLink').onclick = () => { const u = location.origin+location.pathname+'?room='+S.code; (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => $('copyLink').textContent='Copied', () => $('hudHint').textContent = u); };
+redrawAll();
+window.__game = { get S(){ return S; }, get SC(){ return SC; }, act, goStation, term, redrawAll, panels:{ lobby, pWs, pSw, pDocs }, remaining, macWin, macCisco,
+  xy(p, i){ const b = p.buttons[i], v = new THREE.Vector3(((b.x+b.w/2)/p.W-.5)*p.mesh.geometry.parameters.width, (.5-(b.y+b.h/2)/p.H)*p.mesh.geometry.parameters.height, 0); p.mesh.localToWorld(v); v.project(camera); return [(v.x+1)/2*innerWidth, (1-v.y)/2*innerHeight]; } };
+</script>
+</body>
+</html>

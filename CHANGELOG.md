@@ -4,6 +4,28 @@ what changed in the room, newest first. every push to main goes
 straight to whoisthemetro.com, so each line here shipped the day
 it says it did.
 
+## 2026-12-28 — /dead-air/: a three-player IT escape room
+
+A first playable build at `/dead-air/`: three engineers, fifteen minutes to
+air, half a broadcast control room off the network because somebody plugged a
+home router in under a desk (a rogue DHCP server). One player is at the broken
+workstation, one holds the binder (network plan, patch map, runbooks), one is
+at the switch, and nobody can solve it alone. Wrong ports and a switch reload
+cost time. Plain static HTML in one file with its own three.js 0.170 from the
+CDN, nothing shared with the world's JS, not in sitemap.xml and marked noindex.
+
+Rooms are a four-letter code: one person creates, the others type it in and
+meet in a green room to pick jobs. It is peer to peer (PeerJS and its free
+public broker, so there is no server of ours and nothing in Supabase), with
+voice chat built in over the same connection. WebXR from the page: trigger
+clicks, left stick walks, right stick snap-turns, grip mutes the mic. Test mode
+starts short-handed and lets one person hop desks. `?net=local` swaps the
+network for a BroadcastChannel so three tabs in one browser can play it.
+
+Checked with three tabs on a flat screen, start to win. NOT yet checked: a
+headset, the voice, or the real broker connection. The first session with
+three people is that test.
+
 ## 2026-12-28 — found by people looking for a mix
 
 Search pass for mixing and mastering. The mix site (its own repo,
