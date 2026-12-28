@@ -4,6 +4,18 @@ what changed in the room, newest first. every push to main goes
 straight to whoisthemetro.com, so each line here shipped the day
 it says it did.
 
+## 2026-12-28 — found by people looking for a mix
+
+Search pass for mixing and mastering. The mix site (its own repo,
+`whoisthemetro/mixandmaster`) got a plain-HTML page per service: `/mixing/`,
+`/mastering/`, `/production/`, with Los Angeles in the titles, prices, credits
+with artist names and common questions. On this side: the homepage's stones are
+buttons, which a crawler can't follow, so the footer now carries real links;
+the homepage says who Metro is in its title, description and structured data;
+`/book/` names itself as the canonical page (it pointed at the book. subdomain,
+which is an empty frame around it); the sitemap has the new pages plus `/book/`
+and `/3D/`.
+
 ## 2026-12-22 — /spark-hub/: a pocket idea catcher
 
 A phone-first page at `/spark-hub/` for catching an idea the moment it hits:

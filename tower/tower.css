@@ -26,6 +26,12 @@ h1 { margin: 0; font: 40px/1.2 "Trade Winds", Impact, sans-serif; text-transform
 .enter span { color: #ddc074; padding-left: 5px; }
 .enter:hover, .enter:focus-visible { color: #ffe594; }
 footer { padding-top: 28px; margin-top: auto; font: 12px/1.4 "Oswald", sans-serif; }
+footer { text-align: center; }
+footer nav { display: flex; flex-wrap: wrap; justify-content: center; margin-bottom: 8px; font-size: 14px; }
+/* three to a row on a phone, or the last one hides under the music button */
+@media (max-width: 600px) { footer nav { max-width: 230px; margin-inline: auto; } }
+footer nav a { padding: 6px 9px; }
+footer a:hover, footer a:focus-visible { color: #ffe594; }
 footer a { color: #c2b59e; text-decoration: none; text-shadow: 1px 1px #080705; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #music-toggle { position: fixed; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 6; width: 42px; height: 42px; padding: 0; border: 1px solid #81735c; border-radius: 0; background: #211b16; color: #e5d9b9; font-size: 26px; cursor: pointer; touch-action: manipulation; }
