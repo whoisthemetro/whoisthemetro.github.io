@@ -29,7 +29,25 @@ headset's head height: seated, or with the floor not set, your eyes were at
 waist level. It now lifts you to 1.62 m whenever the reported height is not a
 believable standing one, the same rule xr.js uses in the world.
 
-Checked with three tabs on a flat screen, start to win. NOT yet checked: a
+Same afternoon, from the headset: the rooms felt empty. The green room is now
+a break room with things that work, and what you do in it everybody sees: a
+fridge that opens (fart juice, Dave's lunch, the legendary burrito), a
+microwave, a coffee maker that is always decaf, a water cooler, a vending
+machine that keeps count of the dollars it has eaten, and the last donut. The
+radio on the fridge plays the bathroom's loop through the same kind of bad
+little speaker, placed in the room so it gets louder as you walk over; it
+reads `/assets/audio/muzak/bathroom-loop.mp3` and `/assets/audio/farts/` from
+this site, so moving either of those breaks it. The three work rooms got desks'
+worth of clutter, racks that blink, and signs.
+
+More than three people can be in a room now. Three take the jobs, everybody
+else stays in the break room and sees who is on air and the clock. Voice splits
+the same way: a live round only hears itself, the break room only hears the
+break room. Jobs are handed back after each round. Also: a ping to the host on
+the wrist clock, and only the room you are standing in is drawn.
+
+Checked with three tabs on a flat screen, start to win, and five tabs for the
+break room. NOT yet checked: a
 headset, the voice, or the real broker connection. The first session with
 three people is that test.
 
