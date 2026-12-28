@@ -495,7 +495,8 @@ const ctrls = [0,1].map(i => { const c = renderer.xr.getController(i), g = rende
   c.addEventListener('selectstart', () => click(o.hit));
   c.addEventListener('squeezestart', () => voice.toggle());
   return o; });
-let snapArmed = true, headAvg = 1.62, lift = 0;
+let snapArmed = true, headAvg = 1.62, lift = 0, xrFrames = 0;
+renderer.xr.addEventListener('sessionstart', () => { xrFrames = 0; });
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion(), _f = new THREE.Vector3(), _r = new THREE.Vector3();
 
 /* ------------------------------------------------------------------ other players */
@@ -526,8 +527,12 @@ renderer.setAnimationLoop(() => {
     cv.style.cursor = h && h.idx>=0 && !h.panel.buttons[h.idx].off ? 'pointer' : 'grab';
   } else {
     let any = null;
-    camera.getWorldPosition(_o); headAvg += ((_o.y - rig.position.y) - headAvg) * Math.min(1, dt/1.2);
-    lift += ((headAvg < 1.4 ? 1.62 - headAvg : 0) - lift) * Math.min(1, dt*3); rig.position.y = lift;
+    // arrive at the right height: for the first frames of a session take the headset's reading as-is and
+    // jump straight there, then only drift slowly (someone standing up later) so nobody watches themselves rise
+    camera.getWorldPosition(_o); const hy = _o.y - rig.position.y; xrFrames++;
+    if (xrFrames <= 20){ headAvg = hy; lift = headAvg < 1.4 ? 1.62 - headAvg : 0; }
+    else { headAvg += (hy - headAvg) * Math.min(1, dt/1.2); lift += ((headAvg < 1.4 ? 1.62 - headAvg : 0) - lift) * Math.min(1, dt*3); }
+    rig.position.y = lift;
     ctrls.forEach(o => { if (!o.live){ o.hit=null; return; } o.c.getWorldPosition(_o); o.c.getWorldQuaternion(_q); _d.set(0,0,-1).applyQuaternion(_q); o.hit = cast(_o.clone(), _d.clone()); o.line.scale.z = o.hit ? o.hit.dist : 3; hits.push(o.hit); if (o.hit) any = o.hit;
       const gp = o.src && o.src.gamepad; if (gp && gp.axes.length>=4){ const ax = gp.axes[2], ay = gp.axes[3];
         if (o.hand==='left' && (Math.abs(ax)>.15 || Math.abs(ay)>.15)){ camera.getWorldQuaternion(_q); _f.set(0,0,-1).applyQuaternion(_q); _f.y=0; _f.normalize(); _r.set(_f.z*-1,0,_f.x); rig.position.addScaledVector(_f, -ay*1.8*dt); rig.position.addScaledVector(_r, ax*1.8*dt); clampRoom(); }
