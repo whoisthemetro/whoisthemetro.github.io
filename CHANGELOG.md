@@ -18,7 +18,7 @@ Rooms are a four-letter code: one person creates, the others type it in and
 meet in a green room to pick jobs. It is peer to peer (PeerJS and its free
 public broker, so there is no server of ours and nothing in Supabase), with
 voice chat built in over the same connection. WebXR from the page: trigger
-clicks, left stick walks, right stick snap-turns, grip mutes the mic. Test mode
+clicks, left stick walks, right stick snap-turns, A or X mutes the mic. Test mode
 starts short-handed and lets one person hop desks. `?net=local` swaps the
 network for a BroadcastChannel so three tabs in one browser can play it.
 
@@ -46,8 +46,16 @@ the same way: a live round only hears itself, the break room only hears the
 break room. Jobs are handed back after each round. Also: a ping to the host on
 the wrist clock, and only the room you are standing in is drawn.
 
-Checked with three tabs on a flat screen, start to win, and five tabs for the
-break room. NOT yet checked: a
+And a toy: four scoop rackets lying on the table and by the sink, and one
+ball. Grip picks a racket up, the scoop catches the ball, a swing or the
+trigger sends it. The ball has real bounce off the walls, floor and furniture.
+Whoever touched it last runs its physics and tells the rest, so there is one
+ball and still no server. Because grip is now for grabbing, mute moved to A
+or X.
+
+Checked with three tabs on a flat screen, start to win, five tabs for the
+break room, and three tabs agreeing on where a thrown ball lands. The rackets
+have not been held in a real hand yet. NOT yet checked: a
 headset, the voice, or the real broker connection. The first session with
 three people is that test.
 
