@@ -58,7 +58,7 @@
 
 <div id="hud">
   <div>ROOM <b id="hudCode">----</b> &nbsp; <span class="t" id="hudTime">15:00</span> &nbsp; <span id="hudMic">mic off</span></div>
-  <div class="hint" id="hudHint">Click things. Drag to look. WASD walks. M mutes. Racket: click it, click the ball, F throws, G puts it back.</div>
+  <div class="hint" id="hudHint">Click things. Drag to look. WASD walks. M mutes. Racket: click it, click the ball, F throws, G puts it back. H: menu.</div>
   <button id="copyLink" class="alt">Copy invite link</button><button id="micBtn" class="alt">Mute</button>
 </div>
 
@@ -245,7 +245,7 @@ renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor');
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x05080b); scene.fog = new THREE.Fog(0x05080b, 14, 30);
 const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, .05, 60);
 const rig = new THREE.Group(); scene.add(rig); rig.add(camera); camera.position.set(0,1.6,0);
-scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x14181c, 1.1));
+const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x14181c, .3); scene.add(hemi);
 addEventListener('resize', () => { if (renderer.xr.isPresenting) return; camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
 const HOME = { lobby:new THREE.Vector3(0,0,0), ws:new THREE.Vector3(40,0,0), docs:new THREE.Vector3(80,0,0), sw:new THREE.Vector3(120,0,0) };
@@ -255,11 +255,12 @@ function room(at, w, d, floorCol, wallCol, lightCol){
   const wm = new THREE.MeshStandardMaterial({ color:wallCol, roughness:.9, side:THREE.DoubleSide }), h=2.7;
   [[0,h/2,-d/2,0,w],[0,h/2,d/2,Math.PI,w],[-w/2,h/2,0,Math.PI/2,d],[w/2,h/2,0,-Math.PI/2,d]].forEach(([x,y,z,ry,len]) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(len,h), wm); m.position.set(x,y,z); m.rotation.y=ry; g.add(m); });
   const c = new THREE.Mesh(new THREE.PlaneGeometry(w,d), new THREE.MeshStandardMaterial({ color:0x0c1013 })); c.rotation.x=Math.PI/2; c.position.y=h; g.add(c);
-  const l = new THREE.PointLight(lightCol, 12, 10); l.position.set(0,2.4,0); g.add(l);
+  const l = new THREE.PointLight(lightCol, 15, 10); l.position.set(0,2.4,0); g.add(l);
+  g.userData.light = l; g.userData.wall = wm; g.userData.ceil = c;
   return g;
 }
 function box(g, w,h,d, x,y,z, col, emissive=0){ const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshStandardMaterial({ color:col, roughness:.8, emissive, emissiveIntensity:emissive?1:0 })); m.position.set(x,y,z); g.add(m); return m; }
-const gLobby = room(HOME.lobby, 6.4, 6.4, 0xd9d4c3, 0x9fb39a, 0xfff4e0);
+const gLobby = room(HOME.lobby, 6.4, 6.4, 0xd9d4c3, 0x7f8f79, 0xcfe8d8);
 const gWs = room(HOME.ws, 4.6, 4.6, 0x16191d, 0x1b222a, 0x9fd0ff);
 box(gWs, 2.8,.06,.9, 0,.74,-1.5, 0x2a2f36); box(gWs, .4,.8,.5, 1.85,.4,-1.6, 0x0d0f12, 0x0a2a1a);
 const gDocs = room(HOME.docs, 4.6, 4.6, 0x1d1915, 0x2a241c, 0xffd9a0);
@@ -345,7 +346,7 @@ lobby.draw = (g, p) => {
   const n = Object.values(S.players).filter(x=>x.role).length, ready = n===3 || (S.solo && n>=1);
   p.btn(40, 660, 760, 120, ready ? 'GO LIVE' : (S.solo ? 'Pick a job to start' : 'Waiting for all three jobs ('+n+'/3)'), () => act({a:'start'}), { off:!ready, bg:'#7a1c1c', line:'#ff5d5d', hot:'#ff5d5d', font:'800 44px '+SANS });
   p.btn(840, 660, 520, 120, 'Test mode: '+(S.solo?'ON':'off')+'\nstart short-handed, hop desks', () => act({a:'solo'}), { bg:S.solo?'#3a321c':'#1c2a33', line:S.solo?'#ffc857':'#35505f', font:'600 24px '+SANS });
-  text(g, 'Trigger clicks. Left stick walks, right stick turns. A or X mutes your mic.', 40, 830, '500 22px '+SANS, '#8aa0a8'); text(g, 'Grip picks up a racket. Scoop the ball, then swing or pull the trigger.', 40, 862, '500 22px '+SANS, '#8aa0a8');
+  text(g, 'Trigger clicks. Left stick walks, right stick turns. A or X mutes. B or Y opens the menu (height).', 40, 830, '500 22px '+SANS, '#8aa0a8'); text(g, 'Grip picks up a racket. Scoop the ball, then swing or pull the trigger.', 40, 862, '500 22px '+SANS, '#8aa0a8');
   p.btn(1100, 800, 260, 84, 'radio: ' + (radio.on?'on':'off'), () => radio.toggle(), { font:'600 22px '+SANS });
 };
 
@@ -499,12 +500,11 @@ function rack(g, x,z, ry){ const n = grp(g, x,0,z, ry); box(n, .6,2.0,.8, 0,1.0,
 function quip(mesh, msg){ mesh.userData.flash = msg; mesh.userData.flashUntil = performance.now() + 2600; }
 
 /* ---- the break room (it used to be a green room; nobody could tell the difference) */
-floorTex(gLobby, 8, c => { c.fillStyle = '#d9d4c3'; c.fillRect(0,0,128,128); c.fillStyle = '#5f8f86'; c.fillRect(0,0,64,64); c.fillRect(64,64,64,64); });
-lightPanel(gLobby, -1.3, -.6); lightPanel(gLobby, 1.3, -.6); lightPanel(gLobby, 0, 1.8);
+floorTex(gLobby, 8, c => { c.fillStyle = '#a8a393'; c.fillRect(0,0,128,128); c.fillStyle = '#3f625c'; c.fillRect(0,0,64,64); c.fillRect(64,64,64,64); });
 // fridge, left wall, facing into the room
 const fr = grp(gLobby, -2.84, 0, -1.7, Math.PI/2);
 [[-.335,.875,0,.03,1.75,.68],[.335,.875,0,.03,1.75,.68],[0,.875,-.325,.7,1.75,.03],[0,1.735,0,.7,.03,.68],[0,.05,0,.7,.1,.68]].forEach(a => box(fr, a[3],a[4],a[5], a[0],a[1],a[2], 0xe4e8ea));
-box(fr, .64,1.6,.01, 0,.9,-.3, 0xcfeaff, 0x3f7fa8); [.55,.98,1.36].forEach(y => box(fr, .64,.02,.58, 0,y,0, 0xf4f7f8));
+box(fr, .64,1.6,.01, 0,.9,-.3, 0xcfeaff, 0x3f7fa8).material.emissiveIntensity = .45; [.55,.98,1.36].forEach(y => box(fr, .64,.02,.58, 0,y,0, 0xf4f7f8));
 const fridgeDoor = grp(fr, -.35, 0, .34), fridgeDoorMesh = box(fridgeDoor, .7,1.66,.05, .35,.92,.025, 0xeef1f2); box(fridgeDoor, .03,.5,.04, .62,1.05,.07, 0x9aa3a8);
 sign(fridgeDoor, .4,.5, .3,1.28,.052, 0, (c,W,H) => { bg(c,W,H,'#fffbe6'); T(c,'FRIDGE RULES',W/2,80,56,'#b3261e'); [['1. Label your food.',170],['2. Friday it gets tossed.',240],['3. The green bottles',330],['    are NOT kombucha.',390],['4. Dave. We know.',500]].forEach(l => T(c,l[0],W/2,l[1],38,'#2a2118',SANS,600)); });
 const fxState = { fridge:false, donut:true, eaten:0 };
@@ -547,14 +547,14 @@ use(donut, 'the last donut', () => sendFx('donut', false));
 sign(gLobby, 1.05,1.25, -2.35,1.55,-3.17, 0, (c,W,H) => { bg(c,W,H,'#fff','#1d2733'); T(c,'DAYS SINCE',W/2,100,58,'#1d2733'); T(c,'LAST OUTAGE',W/2,166,58,'#1d2733'); c.fillStyle='#ffc857'; c.fillRect(126,210,260,290); T(c,'0',W/2,450,270,'#1d2733',MONO,800); T(c,'previous record: 0',W/2,566,32,'#6b7f88',SANS,600); });
 const wallClock = sign(gLobby, .5,.5, 2.2,2.1,-3.17, 0, (c,W,H) => { c.clearRect(0,0,W,H); c.fillStyle='#f4f1e8'; c.beginPath(); c.arc(W/2,H/2,W/2-8,0,7); c.fill(); c.lineWidth=14; c.strokeStyle='#1d2733'; c.stroke();
   for (let i=0;i<12;i++){ const a=i*Math.PI/6; c.lineWidth=8; c.beginPath(); c.moveTo(W/2+Math.sin(a)*200,H/2-Math.cos(a)*200); c.lineTo(W/2+Math.sin(a)*226,H/2-Math.cos(a)*226); c.stroke(); }
-  const d = new Date(), hand = (a,len,w,col) => { c.strokeStyle=col; c.lineWidth=w; c.lineCap='round'; c.beginPath(); c.moveTo(W/2,H/2); c.lineTo(W/2+Math.sin(a)*len,H/2-Math.cos(a)*len); c.stroke(); };
-  hand((d.getHours()%12+d.getMinutes()/60)*Math.PI/6, 120, 16, '#1d2733'); hand(d.getMinutes()*Math.PI/30, 180, 10, '#1d2733'); });
-wallClock.mesh.material.transparent = true; setInterval(() => wallClock.redraw(), 20000);
+  const hand = (a,len,w,col) => { c.strokeStyle=col; c.lineWidth=w; c.lineCap='round'; c.beginPath(); c.moveTo(W/2,H/2); c.lineTo(W/2+Math.sin(a)*len,H/2-Math.cos(a)*len); c.stroke(); };
+  const tw = Math.random() < .5 ? 0 : .035; hand(3.12*Math.PI/6, 120, 16, '#1d2733'); hand(7*Math.PI/30 + tw, 180, 10, '#1d2733'); });
+wallClock.mesh.material.transparent = true; setInterval(() => wallClock.redraw(), 900);
 sign(gLobby, .9,.6, 2.3,1.35,-3.17, 0, (c,W,H) => { bg(c,W,H,'#12324a'); T(c,'HANG IN THERE',W/2,120,60,'#fff'); T(c,'the ticket queue is only',W/2,200,34,'#bfe3ff',SANS,500); T(c,'4,812 deep',W/2,262,50,'#ffc857'); });
 sign(gLobby, 1.5,.95, -.9,1.6,3.17, Math.PI, (c,W,H) => { bg(c,W,H,'#b98a55','#6a4a2a'); const note = (x,y,w,h,col,ls) => { c.fillStyle=col; c.fillRect(x,y,w,h); ls.forEach((l,i) => T(c,l,x+w/2,y+34+i*30,24,'#2a2118',SANS,600)); };
   note(34,34,200,120,'#fff59d',['WHO KEEPS','MICROWAVING','FISH']); note(262,40,220,110,'#fff',['Potluck Friday','sign up below','(nobody did)']); note(60,180,180,110,'#c8f7c5',['FOUND:','one HDMI cable','claim by friday']); note(270,176,210,120,'#ffcdd2',['printer is','NOT broken','it just hates you']); });
 box(gLobby, 2.0,.45,.8, -1.9,.22,2.5, 0x6a4636); box(gLobby, 2.0,.5,.22, -1.9,.7,2.9, 0x6a4636); box(gLobby, .2,.62,.8, -2.9,.31,2.5, 0x6a4636); box(gLobby, .2,.62,.8, -.9,.31,2.5, 0x6a4636); box(gLobby, .9,.38,.5, -1.9,.19,1.6, 0x15100e);
-cyl(gLobby, .17,.5, 2.85,.25,2.0, 0x4a4f55, { rt:.2 }); plant(gLobby, -2.85, 1.2);
+plant(gLobby, -2.85, 1.2);
 
 /* ---- GFX workstation: an operator's desk mid-shift */
 lightPanel(gWs, 0, .2, 1.2, .5);
@@ -614,7 +614,7 @@ const radio = { buf:null, src:null, gain:null, pan:null, on:true, want:false, lo
     else if (!should && this.src){ const s = this.src; this.src = null; this.gain.gain.setTargetAtTime(0, c.currentTime, .25); setTimeout(() => { try { s.stop(); s.disconnect(); } catch(e){} }, 1500); } },
   set(want){ this.want = want; this.sync(); },
   toggle(){ this.on = !this.on; try { localStorage.setItem('deadair-music', this.on?'on':'off'); } catch(e){} audio.beep(this.on?700:300,.06); this.sync(); redrawAll(); },
-  listen(){ if (!this.src) return; const l = audio.ctx().listener; camera.getWorldPosition(_o); camera.getWorldQuaternion(_q); _f.set(0,0,-1).applyQuaternion(_q);
+  listen(){ if (!net || !audio._c) return; const l = audio.ctx().listener; camera.getWorldPosition(_o); camera.getWorldQuaternion(_q); _f.set(0,0,-1).applyQuaternion(_q);
     if (l.positionX){ l.positionX.value=_o.x; l.positionY.value=_o.y; l.positionZ.value=_o.z; l.forwardX.value=_f.x; l.forwardY.value=_f.y; l.forwardZ.value=_f.z; l.upX.value=0; l.upY.value=1; l.upZ.value=0; } else { l.setPosition(_o.x,_o.y,_o.z); l.setOrientation(_f.x,_f.y,_f.z,0,1,0); } } };
 
 /* ---- things in the rooms that everybody sees happen */
@@ -630,7 +630,8 @@ function doFx(k, v){ if (k[0]==='r' && k[1]==='k'){ toy.setHolder(+k[2], v); ret
   if (k==='vend'){ fxState.eaten = Math.max(fxState.eaten, v|0); vmSign.redraw(); snd(() => { audio.beep(80,.2,'square',.09); setTimeout(() => audio.beep(60,.3,'square',.07), 220); }); }
   if (k==='donut'){ fxState.donut = !!v; donut.visible = fxState.donut; if (!v){ donut.userData.flash = null; snd(() => audio.beep(900,.05,'square',.04)); } }
   if (k==='duck') snd(() => { audio.beep(1500,.09,'square',.05); setTimeout(() => audio.beep(1100,.14,'square',.05), 90); });
-  if (k==='epo') snd(() => audio.beep(200,.3,'square',.06)); }
+  if (k==='epo') snd(() => audio.beep(200,.3,'square',.06));
+  if (k==='door'){ snd(() => { sfx.thump({ x:3.3, y:1, z:1.7 }, .7); setTimeout(() => sfx.thump({ x:3.3, y:1, z:1.7 }, .5), 260); [520,600,700].forEach(d => setTimeout(() => sfx.hiss(sfx.at({ x:3.1, y:1, z:2.1 }), 3200, 2600, 5, .03, .2), d)); }); burst = 10; sway = Math.max(sway, .16); } }
 function sendFx(k, v){ doFx(k, v); if (!net) return; const m = { t:'fx', k, v }; if (net.isHost){ if (FX_KEEP[k]) S.fx[k] = v; m.id = net.myId; net.toAll(m); } else net.toHost(m); }
 
 /* ------------------------------------------------------------------ scoop ball
@@ -643,6 +644,7 @@ const toy = (() => {
   const HOMES = [[.62,.785,1.0,.5],[1.18,.785,1.32,-2.1],[2.8,.965,-.1,1.4],[2.82,.965,.24,1.9]], BALL_HOME = [.95,.815,1.18];
   const BOUNDS = { x:3.12, z:3.12, y0:0, y1:2.66 };
   const BOXES = [[.4,.70,.65, 1.4,.78,1.65],[2.58,0,-2.2, 3.2,.945,.4],[2.85,1.75,-2.2, 3.2,2.35,.4],[-3.2,0,-2.06, -2.48,1.97,-1.34],[-3.07,0,-.02, -2.73,1.42,.32],[1.82,0,2.56, 2.78,1.9,3.2],[-3.0,0,2.1, -.8,.6,3.0],[-2.35,0,1.35, -1.45,.38,1.85]];
+  const KINDS = ['wood','wood','wood','metal','plastic','metal','soft','wood'];
   const rackets = [], holder = [null,null,null,null], lock = [0,0,0,0];
   function build(i){ const g = new THREE.Group(), col = [0xff6a1f,0x1fa8ff,0xff3d81,0xb6ff3d][i], m = M(col, { roughness:.5 });
     const add = (w,h,d,x,y,z,rx,mat) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat||m); b.position.set(x,y,z); if (rx) b.rotation.x = rx; g.add(b); return b; };
@@ -663,26 +665,26 @@ const toy = (() => {
   const mine = () => net ? holder.indexOf(net.myId) : -1, scoop = new THREE.Vector3(), tmp = new THREE.Vector3(), q = new THREE.Quaternion();
   function pick(i, h){ if (!net || station || holder[i]) return; if (mine()>=0) drop(); hand = h; holder[i] = net.myId; lock[i] = performance.now()+1500; sendFx('rk'+i, net.myId); audio.beep(520,.05,'triangle',.06); }
   function drop(){ const i = mine(); if (i<0) return; if (b.held && b.owner===net.myId) release(1); holder[i] = null; lock[i] = performance.now()+1500; sendFx('rk'+i, null); goHome(rackets[i], i); hand = null; audio.beep(300,.05,'triangle',.05); }
-  function take(i){ b.held = true; b.owner = net.myId; b.seq++; b.sleep = false; b.t0 = performance.now(); b.v.set(0,0,0); audio.beep(180,.07,'square',.07); push(); }
-  function release(boost){ if (!b.held || b.owner!==net.myId) return; const g = rackets[mine()]; b.held = false; b.v.copy(g.userData.vel).multiplyScalar(boost); if (b.v.length() > 15) b.v.setLength(15); b.cool = .4; b.seq++; audio.beep(700,.05,'triangle',.06); push(); }
+  function take(i){ b.held = true; b.owner = net.myId; b.seq++; b.sleep = false; b.t0 = performance.now(); b.v.set(0,0,0); sfx.grab(b.p); push(); }
+  function release(boost){ if (!b.held || b.owner!==net.myId) return; const g = rackets[mine()]; b.held = false; b.v.copy(g.userData.vel).multiplyScalar(boost); if (b.v.length() > 15) b.v.setLength(15); b.cool = .4; b.seq++; sfx.fling(b.p, b.v.length()); push(); }
   function push(){ if (!net) return; const m = { t:'ball', s:b.seq, o:b.owner, h:b.held?1:0, p:[b.p.x,b.p.y,b.p.z].map(v=>+v.toFixed(3)), v:[b.v.x,b.v.y,b.v.z].map(v=>+v.toFixed(3)) }; lastBall = m; if (net.isHost) net.toAll(m); else net.toHost(m); }
-  function recv(m){ if (m.o === net.myId || m.s < b.seq || (m.s === b.seq && b.owner === net.myId && !(m.o < net.myId))) return; b.seq = m.s; b.owner = m.o; b.held = !!m.h; b.p.set(m.p[0],m.p[1],m.p[2]); b.v.set(m.v[0],m.v[1],m.v[2]); b.sleep = false; lastBall = m; }
-  function physics(dt){ let hitSpeed = 0; const n = Math.max(1, Math.ceil(dt/(1/120))), h = dt/n;
+  function recv(m){ if (m.o === net.myId || m.s < b.seq || (m.s === b.seq && b.owner === net.myId && !(m.o < net.myId))) return; const was = b.held; b.seq = m.s; b.owner = m.o; b.held = !!m.h; if (!station){ if (b.held && !was) sfx.grab({ x:m.p[0], y:m.p[1], z:m.p[2] }); if (!b.held && was) sfx.fling({ x:m.p[0], y:m.p[1], z:m.p[2] }, Math.hypot(m.v[0],m.v[1],m.v[2])); } b.p.set(m.p[0],m.p[1],m.p[2]); b.v.set(m.v[0],m.v[1],m.v[2]); b.sleep = false; lastBall = m; }
+  function physics(dt){ let hitSpeed = 0, kind = 'floor'; const n = Math.max(1, Math.ceil(dt/(1/120))), h = dt/n;
     for (let s=0;s<n;s++){ b.v.y -= G*h; b.v.multiplyScalar(1 - .12*h); b.p.addScaledVector(b.v, h);
-      const wall = (ax, lo, hi) => { if (b.p[ax] < lo+R){ b.p[ax] = lo+R; if (b.v[ax] < 0){ hitSpeed = Math.max(hitSpeed, -b.v[ax]); b.v[ax] *= -.74; fr(ax); } } else if (b.p[ax] > hi-R){ b.p[ax] = hi-R; if (b.v[ax] > 0){ hitSpeed = Math.max(hitSpeed, b.v[ax]); b.v[ax] *= -.74; fr(ax); } } };
+      const wall = (ax, lo, hi) => { if (b.p[ax] < lo+R){ b.p[ax] = lo+R; if (b.v[ax] < 0){ if (-b.v[ax] > hitSpeed){ hitSpeed = -b.v[ax]; kind = ax==='y' ? 'floor' : 'wall'; } b.v[ax] *= -.74; fr(ax); } } else if (b.p[ax] > hi-R){ b.p[ax] = hi-R; if (b.v[ax] > 0){ if (b.v[ax] > hitSpeed){ hitSpeed = b.v[ax]; kind = 'wall'; } b.v[ax] *= -.74; fr(ax); } } };
       const fr = ax => { for (const o of ['x','y','z']) if (o!==ax) b.v[o] *= .93; };
       if (b.p.y < R+.006 && Math.abs(b.v.y) < .6){ const k = 1 - 1.6*h; b.v.x *= k; b.v.z *= k; }   // rolling on the floor slows down
       wall('x', -BOUNDS.x, BOUNDS.x); wall('z', -BOUNDS.z, BOUNDS.z); wall('y', BOUNDS.y0, BOUNDS.y1);
-      for (const c of BOXES){ const cx = Math.max(c[0], Math.min(c[3], b.p.x)), cy = Math.max(c[1], Math.min(c[4], b.p.y)), cz = Math.max(c[2], Math.min(c[5], b.p.z)); tmp.set(b.p.x-cx, b.p.y-cy, b.p.z-cz); let d = tmp.length();
-        if (d >= R) continue; if (d < 1e-5){ tmp.set(0,1,0); d = 0; b.p.y = c[4]; } else tmp.multiplyScalar(1/d); b.p.addScaledVector(tmp, R-d); const vn = b.v.dot(tmp); if (vn < 0){ hitSpeed = Math.max(hitSpeed, -vn); b.v.addScaledVector(tmp, -1.74*vn); b.v.multiplyScalar(.95); } } }
-    if (hitSpeed > .6 && !station) audio.beep(260 + Math.min(500, hitSpeed*60), .035, 'triangle', Math.min(.09, .015*hitSpeed));
+      for (let ci=0; ci<BOXES.length; ci++){ const c = BOXES[ci]; const cx = Math.max(c[0], Math.min(c[3], b.p.x)), cy = Math.max(c[1], Math.min(c[4], b.p.y)), cz = Math.max(c[2], Math.min(c[5], b.p.z)); tmp.set(b.p.x-cx, b.p.y-cy, b.p.z-cz); let d = tmp.length();
+        if (d >= R) continue; if (d < 1e-5){ tmp.set(0,1,0); d = 0; b.p.y = c[4]; } else tmp.multiplyScalar(1/d); b.p.addScaledVector(tmp, R-d); const vn = b.v.dot(tmp); if (vn < 0){ if (-vn > hitSpeed){ hitSpeed = -vn; kind = KINDS[ci]; } b.v.addScaledVector(tmp, -(1 + (KINDS[ci]==='soft' ? .22 : KINDS[ci]==='metal' ? .6 : .74))*vn); b.v.multiplyScalar(KINDS[ci]==='soft' ? .7 : .95); } } }
+    if (hitSpeed > .45 && !station) sfx.hit(b.p, hitSpeed, kind);
     if (b.v.lengthSq() < .02 && (b.p.y < R+.02 || hitSpeed > 0) && Math.abs(b.v.y) < .2){ b.v.set(0,0,0); if (!b.sleep){ b.sleep = true; if (b.owner===net?.myId) push(); } } }
   function step(dt, xr){
     for (let i=0;i<4;i++){ const g = rackets[i], id = holder[i];
       if (net && id === net.myId){ if (station){ drop(); continue; }
         if (xr){ const o = ctrls.find(c => c.live && c.hand === (hand==='left'?'left':'right')) || ctrls.find(c => c.live); if (o){ o.g.getWorldPosition(g.position); o.g.getWorldQuaternion(g.quaternion); g.rotateX(-.75); } }
         else { camera.getWorldQuaternion(q); camera.getWorldPosition(g.position); g.position.add(tmp.set(.26,-.26,-.3).applyQuaternion(q)); g.quaternion.copy(q); g.rotateX(.25); }
-        scoop.copy(CATCH).applyQuaternion(g.quaternion).add(g.position); const u = g.userData; if (dt > 0){ tmp.copy(scoop).sub(u.last).multiplyScalar(1/dt); if (tmp.length() < 30) u.vel.lerp(tmp, .45); } u.last.copy(scoop);
+        scoop.copy(CATCH).applyQuaternion(g.quaternion).add(g.position); const u = g.userData; if (dt > 0){ tmp.copy(scoop).sub(u.last).multiplyScalar(1/dt); if (tmp.length() < 30) u.vel.lerp(tmp, .45); } u.last.copy(scoop); if (u.vel.length() > 4.2 && performance.now() - (u.wh||0) > 380 && !b.held){ u.wh = performance.now(); sfx.fling(scoop, u.vel.length()*.6); }
         if (b.held && b.owner === net.myId){ b.p.copy(scoop); if (xr && u.vel.length() > 3.6 && performance.now()-b.t0 > 300) release(1.25); }
         else if (b.cool <= 0 && !b.held && scoop.distanceTo(b.p) < CATCH_R) take(i);
       } else if (id){ const t = g.userData.t; if (t){ g.position.lerp(tmp.set(t.p[0],t.p[1],t.p[2]), .4); g.quaternion.slerp(q.set(t.q[0],t.q[1],t.q[2],t.q[3]), .4); } }
@@ -702,10 +704,112 @@ const toy = (() => {
     orphan(id){ if (b.owner === id){ b.owner = net.myId; b.held = false; b.sleep = false; b.seq++; push(); } } };
 })();
 
+/* ------------------------------------------------------------------ the building is not well
+   One hanging lamp with a real (deliberately chunky) shadow, a tube that cannot decide, dust in the light,
+   stains, a door nobody opens, and sounds that are probably the pipes. Everything here is break-room only
+   and hangs off gLobby, so none of it costs anything once you are sent to a desk. */
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.2;
+const sfx = { nb:null, last:0,
+  noise(){ if (!this.nb){ const c = audio.ctx(), b = c.createBuffer(1, c.sampleRate, c.sampleRate), d = b.getChannelData(0); for (let i=0;i<d.length;i++) d[i] = Math.random()*2-1; this.nb = b; } return this.nb; },
+  at(pos){ const c = audio.ctx(); if (!pos) return c.destination; const p = c.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 1; p.rolloffFactor = 1.2; if (p.positionX){ p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z; } else p.setPosition(pos.x,pos.y,pos.z); p.connect(c.destination); return p; },
+  tone(out, f0, f1, dur, vol, type='sine', delay=0){ const c = audio.ctx(), t = c.currentTime+delay, o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20,f1), t+dur); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(vol, t+.004); g.gain.exponentialRampToValueAtTime(.0001, t+dur); o.connect(g).connect(out); o.start(t); o.stop(t+dur+.02); },
+  hiss(out, f0, f1, q, dur, vol, type='bandpass', delay=0){ const c = audio.ctx(), t = c.currentTime+delay, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noise(); s.loop = true; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30,f1), t+dur); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(vol, t+Math.min(.03,dur*.3)); g.gain.exponentialRampToValueAtTime(.0001, t+dur); s.connect(f).connect(g).connect(out); s.start(t, Math.random()*.8); s.stop(t+dur+.02); },
+  // a bounce: every surface has its own voice, and no two hits are tuned the same
+  hit(pos, speed, kind){ const now = performance.now(); if (now - this.last < 45) return; this.last = now; try { const o = this.at(pos), v = Math.min(1, speed/8), r = .82 + Math.random()*.4;
+    const K = { floor:[210,.11,.5,1500], wall:[150,.09,.42,900], wood:[330,.07,.5,2600], metal:[720,.22,.34,4200], plastic:[430,.06,.4,3000], soft:[90,.12,.3,300] }[kind] || [210,.1,.45,1500];
+    this.tone(o, K[0]*r, K[0]*r*.55, K[1]*(.8+Math.random()*.5), K[2]*v); this.hiss(o, K[3]*r, K[3]*r*.6, 1.4, .035+Math.random()*.03, .3*v);
+    if (kind==='metal') this.tone(o, K[0]*r*2.76, K[0]*r*2.7, .3, .12*v); } catch(e){} },
+  // the ball rattling down the track of the scoop
+  grab(pos){ try { const o = this.at(pos); let t = 0; const n = 3 + Math.floor(Math.random()*3); for (let i=0;i<n;i++){ this.tone(o, 900+Math.random()*700, 500+Math.random()*200, .03, .16*(1-i/n*.6), 'triangle', t); this.hiss(o, 3000+Math.random()*2000, 2000, 2, .02, .12, 'bandpass', t); t += .028+Math.random()*.04; } this.tone(o, 170+Math.random()*40, 110, .09, .2, 'sine', 0); } catch(e){} },
+  fling(pos, speed){ try { const o = this.at(pos), v = Math.min(1, speed/11), r = .8+Math.random()*.5; this.hiss(o, 420*r, 2300*r*(.6+v), 1.1, .16+.16*v, .1+.3*v); this.tone(o, 1300*r, 700, .035, .1, 'triangle'); } catch(e){} },
+  thump(pos, vol=.5){ try { const o = this.at(pos); this.tone(o, 70+Math.random()*20, 38, .35, vol); this.hiss(o, 180, 90, .8, .2, vol*.5, 'lowpass'); } catch(e){} },
+  groan(pos){ try { const o = this.at(pos), f = 60+Math.random()*50; this.tone(o, f, f*(1.2+Math.random()*.5), 1.6+Math.random(), .07, 'sawtooth'); this.tone(o, f*1.51, f*1.7, 1.4, .03, 'sawtooth', .1); } catch(e){} },
+  crackle(pos){ try { const o = this.at(pos); for (let i=0;i<7;i++) this.hiss(o, 1800+Math.random()*2500, 1500, 3, .03+Math.random()*.05, .18, 'bandpass', Math.random()*.5); } catch(e){} } };
+// room tone: a low drone, air handling, and the tube's mains buzz. One graph for all rooms, retuned as you move.
+const amb = { g:null,
+  start(){ if (this.g) return; const c = audio.ctx(); this.g = c.createGain(); this.g.gain.value = 0; this.g.connect(c.destination);
+    const n = c.createBufferSource(); n.buffer = sfx.noise(); n.loop = true; this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 300; this.ng = c.createGain(); this.ng.gain.value = .05; n.connect(this.lp).connect(this.ng).connect(this.g); n.start();
+    this.dr = c.createGain(); this.dr.gain.value = .05; this.dr.connect(this.g); [54.6,55.4,82.1].forEach(f => { const o = c.createOscillator(); o.frequency.value = f; o.connect(this.dr); o.start(); });
+    const z = c.createOscillator(), zf = c.createBiquadFilter(); z.type = 'sawtooth'; z.frequency.value = 120; zf.type = 'bandpass'; zf.frequency.value = 2600; zf.Q.value = 4; this.bz = c.createGain(); this.bz.gain.value = 0; z.connect(zf).connect(this.bz).connect(this.g); z.start(); },
+  set(room, on){ if (!on && !this.g) return; this.start(); const c = audio.ctx(), t = c.currentTime, P = { lobby:[260,.05,.06], ws:[520,.035,.02], docs:[340,.03,.03], sw:[1900,.13,.02] }[room||'lobby'];
+    this.g.gain.setTargetAtTime(on ? 1 : 0, t, .5); this.lp.frequency.setTargetAtTime(P[0], t, .4); this.ng.gain.setTargetAtTime(P[1], t, .4); this.dr.gain.setTargetAtTime(P[2], t, .4); this.room = room||'lobby'; },
+  buzz(v){ if (this.bz) this.bz.gain.value = this.room==='lobby' ? v : 0; } };
+
+function grimeTex(W, H, paint){ const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); paint(g, W, H); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
+const rnd = mulberry(90210);   // same stains for everybody
+const blot = (g, x, y, r, col) => { const gr = g.createRadialGradient(x,y,0,x,y,r); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x-r,y-r,r*2,r*2); };
+const U = gLobby.userData;
+U.wall.map = grimeTex(1024, 512, (g,W,H) => { g.fillStyle = '#7f8f79'; g.fillRect(0,0,W,H); g.fillStyle = '#5c6a58'; g.fillRect(0,H*.66,W,H*.34); g.fillStyle = '#3f4a3d'; g.fillRect(0,H*.655,W,6);
+  for (let i=0;i<70;i++) blot(g, rnd()*W, rnd()*H, 30+rnd()*120, 'rgba(38,30,12,'+(.05+rnd()*.13)+')');
+  for (let i=0;i<16;i++){ const x = rnd()*W, len = 60+rnd()*300, w = 5+rnd()*16, gr = g.createLinearGradient(0,0,0,len); gr.addColorStop(0,'rgba(40,28,10,.42)'); gr.addColorStop(1,'rgba(40,28,10,0)'); g.fillStyle = gr; g.fillRect(x,0,w,len); }
+  const top = g.createLinearGradient(0,0,0,70); top.addColorStop(0,'rgba(50,34,10,.55)'); top.addColorStop(1,'rgba(50,34,10,0)'); g.fillStyle = top; g.fillRect(0,0,W,70);
+  const low = g.createLinearGradient(0,H*.8,0,H); low.addColorStop(0,'rgba(10,10,8,0)'); low.addColorStop(1,'rgba(10,10,8,.6)'); g.fillStyle = low; g.fillRect(0,H*.8,W,H*.2);
+  g.strokeStyle = 'rgba(20,20,16,.5)'; for (let i=0;i<40;i++){ g.lineWidth = 1+rnd()*2; const x = rnd()*W, y = H*.7+rnd()*H*.28; g.beginPath(); g.moveTo(x,y); g.lineTo(x+20+rnd()*90, y+(rnd()-.5)*10); g.stroke(); }
+  g.strokeStyle = 'rgba(15,18,14,.7)'; g.lineWidth = 1.5; for (let k=0;k<4;k++){ let x = rnd()*W, y = rnd()*H*.3; g.beginPath(); g.moveTo(x,y); for (let i=0;i<14;i++){ x += (rnd()-.5)*40; y += 8+rnd()*22; g.lineTo(x,y); } g.stroke(); } });
+U.wall.color.set(0xffffff); U.wall.needsUpdate = true;
+U.ceil.material.map = grimeTex(512, 512, (g,W,H) => { g.fillStyle = '#8b8a80'; g.fillRect(0,0,W,H); g.strokeStyle = '#4b4b45'; g.lineWidth = 3; for (let i=0;i<=8;i++){ g.beginPath(); g.moveTo(i*64,0); g.lineTo(i*64,H); g.stroke(); g.beginPath(); g.moveTo(0,i*64); g.lineTo(W,i*64); g.stroke(); }
+  for (let i=0;i<9;i++){ const x = rnd()*W, y = rnd()*H, r = 30+rnd()*70; blot(g,x,y,r,'rgba(70,45,10,.5)'); g.strokeStyle = 'rgba(60,38,8,.5)'; g.lineWidth = 3; g.beginPath(); g.arc(x,y,r*.7,0,7); g.stroke(); }
+  g.fillStyle = '#060707'; g.fillRect(64*5+3, 64*1+3, 58, 58); });
+U.ceil.material.color.set(0xffffff); U.ceil.material.needsUpdate = true;
+{ const f = new THREE.Mesh(new THREE.PlaneGeometry(6.4,6.4), new THREE.MeshBasicMaterial({ transparent:true, depthWrite:false, toneMapped:false, map:grimeTex(1024,1024,(g,W,H) => { g.clearRect(0,0,W,H);
+    [[0,0,W,0,0,130],[0,H,W,H,0,-130],[0,0,0,H,130,0],[W,0,W,H,-130,0]].forEach(e => { const gr = g.createLinearGradient(e[0],e[1],e[0]+e[4],e[1]+e[5]); gr.addColorStop(0,'rgba(8,8,6,.75)'); gr.addColorStop(1,'rgba(8,8,6,0)'); g.fillStyle = gr; g.fillRect(0,0,W,H); });
+    for (let i=0;i<40;i++) blot(g, rnd()*W, rnd()*H, 20+rnd()*90, 'rgba(20,14,6,'+(.1+rnd()*.25)+')');
+    // something was dragged from the table to the door in the east wall. it is probably coffee.
+    for (let i=0;i<46;i++){ const t = i/45, x = W*(.5+.14+t*.36) + (rnd()-.5)*26, y = H*(.5+.18+t*.1) + Math.sin(t*9)*18; blot(g, x, y, 16+rnd()*22, 'rgba(46,20,8,'+(.28+rnd()*.3)+')'); } }) }));
+  f.rotation.x = -Math.PI/2; f.position.y = .004; f.material.fog = true; gLobby.add(f); }
+
+// fixtures: two dead tubes (one hanging by a corner) and one that flickers
+const tubeDead1 = box(gLobby, 1.2,.03,.5, -1.3,2.66,-.6, 0x3a3d3a), tubeDead2 = box(gLobby, 1.2,.03,.5, -1.2,2.56,2.0, 0x3a3d3a); tubeDead2.rotation.z = .16; tubeDead2.rotation.y = .3;
+cyl(gLobby, .004,.2, -.62,2.58,2.18, 0x111111); const tube = box(gLobby, 1.2,.03,.5, 1.3,2.66,-.6, 0xdfe8dc, 0xdfffe8);
+U.light.color.set(0xcfe8d8); U.light.position.set(1.3,2.5,-.6); U.light.distance = 9; let tubeLevel = 1, burst = 0, burstT = 0;
+// the lamp over the table: the only honest light in the room
+const lampPivot = grp(gLobby, .9, 2.68, 1.15); cyl(lampPivot, .006,.62, 0,-.31,0, 0x0b0b0b);
+const shade = new THREE.Mesh(new THREE.CylinderGeometry(.06,.25,.17,20,1,true), M(0x1f3a2c, { side:THREE.DoubleSide, metalness:.35, roughness:.45 })); shade.position.y = -.68; lampPivot.add(shade);
+const bulb = ball(lampPivot, .034, 0,-.72,0, 0xfff0c0, { m:{ emissive:0xffd9a0, emissiveIntensity:3 } });
+const spot = new THREE.SpotLight(0xffcf96, 34, 7, .86, .6, 1.5); spot.position.set(0,-.7,0); spot.target.position.set(0,-3,0); lampPivot.add(spot, spot.target);
+spot.castShadow = true; spot.shadow.mapSize.set(512,512); spot.shadow.bias = -.004; spot.shadow.normalBias = .04; spot.shadow.camera.near = .15; spot.shadow.camera.far = 6;
+let sway = .03; const bulbW = new THREE.Vector3();
+// dust hanging in the lamp's cone
+const DUST = 240, dustP = new Float32Array(DUST*3), dustS = new Float32Array(DUST);
+for (let i=0;i<DUST;i++){ const y = .55 + rnd()*1.35, r = Math.sqrt(rnd()) * Math.min(1.25, (1.98-y)*1.05), a = rnd()*6.283; dustP[i*3] = .9+Math.cos(a)*r; dustP[i*3+1] = y; dustP[i*3+2] = 1.15+Math.sin(a)*r; dustS[i] = rnd()*6.283; }
+const dustG = new THREE.BufferGeometry(); dustG.setAttribute('position', new THREE.BufferAttribute(dustP, 3));
+const dust = new THREE.Points(dustG, new THREE.PointsMaterial({ color:0xffdca8, size:2.2, sizeAttenuation:false, transparent:true, opacity:.5, blending:THREE.AdditiveBlending, depthWrite:false })); dust.frustumCulled = false; gLobby.add(dust);
+// coloured glows: the vending machine, the fridge when it is open, and whatever is behind the door
+const vendGlow = new THREE.PointLight(0x35d07f, 2.2, 3.2); vendGlow.position.set(2.3,1.2,2.3); gLobby.add(vendGlow);
+const fridgeGlow = new THREE.PointLight(0xa8dcff, 0, 2.6); fridgeGlow.position.set(0,1.0,.2); fr.add(fridgeGlow);
+// the door in the east wall
+const dr = grp(gLobby, 3.18, 0, 1.72, -Math.PI/2); box(dr, 1.06,2.12,.06, 0,1.06,-.01, 0x2a2f2a); const voidP = new THREE.Mesh(new THREE.PlaneGeometry(.9,2.0), new THREE.MeshBasicMaterial({ color:0x000000 })); voidP.position.set(0,1.0,.025); dr.add(voidP);
+const slabPivot = grp(dr, -.45, 0, .03, .19), slab = box(slabPivot, .9,2.0,.045, .45,1.0,.02, 0x4a5247); box(slabPivot, .1,.03,.05, .8,1.0,.06, 0xb0a070);
+sign(slabPivot, .6,.34, .45,1.55,.045, 0, (c,W,H) => { bg(c,W,H,'#c9c3ae','#2a2118'); T(c,'SUB-BASEMENT B',W/2,H*.34,56,'#2a2118'); T(c,'NO ADMITTANCE',W/2,H*.6,50,'#8a1c14'); T(c,'(we mean it this time)',W/2,H*.86,30,'#2a2118',SANS,500); });
+const doorGlow = new THREE.PointLight(0xff2a1a, 1.2, 2.6); doorGlow.position.set(-.5,.4,.25); dr.add(doorGlow);
+use(slab, 'SUB-BASEMENT B', () => { sendFx('door'); quip(slab, 'locked. then something tried the handle from the other side.'); });
+const cone = cyl(gLobby, .15,.46, 2.35,.14,1.05, 0xf2c21a, { rt:.02, rz:1.42 }); cone.rotation.y = .7; cyl(gLobby, .17,.5, 2.85,.25,.75, 0x4a4f55, { rt:.2 });
+const scrawl = sign(gLobby, 1.2,.6, -3.17,1.75,.82, Math.PI/2, (c,W,H) => { c.clearRect(0,0,W,H); c.save(); c.translate(W/2,H/2); c.rotate(-.06); T(c,'THE PRINTER',0,-20,70,'#8a1c14','"Marker Felt","Comic Sans MS","Segoe Print",cursive',700); T(c,'KNOWS',40,70,86,'#8a1c14','"Marker Felt","Comic Sans MS","Segoe Print",cursive',700); c.restore();
+  c.strokeStyle = '#2a2118'; c.lineWidth = 5; for (let i=0;i<9;i++){ c.beginPath(); c.moveTo(40+i*17 + Math.floor(i/5)*14, H-60); c.lineTo(44+i*17 + Math.floor(i/5)*14, H-18); c.stroke(); } c.beginPath(); c.moveTo(30,H-28); c.lineTo(116,H-52); c.stroke(); });
+scrawl.mesh.material.transparent = true;
+// everything solid in the break room takes and throws shadow; paper on the walls stops glowing in the dark
+gLobby.traverse(o => { if (!o.isMesh) return; const m = o.material; if (m.isMeshStandardMaterial){ o.receiveShadow = true; o.castShadow = !m.transparent && o !== shade && o !== bulb && o !== tube; }
+  else if (m.isMeshBasicMaterial && m.map && !o.userData.panel && o !== vmSign.mesh && m.opacity > 0 && m.color.getHex() === 0xffffff && o.geometry.type === 'PlaneGeometry' && o.position.y > .1) m.color.set(0x8f8f86); });
+for (const p of panels) p.mesh.material.fog = false;
+scene.fog.near = 2.5; scene.fog.far = 20;
+let hauntT = 20;
+const atmos = { step(dt, t){
+    // the tube: mostly on, never steady, sometimes it loses the argument
+    burstT -= dt; if (burstT <= 0){ if (burst > 0){ burst--; tubeLevel = tubeLevel > .5 ? .04 : 1; burstT = .03 + Math.random()*.11; } else { tubeLevel = 1; if (Math.random() < dt*.35){ burst = 3 + Math.floor(Math.random()*8); } burstT = .05; } }
+    const lv = tubeLevel * (.86 + Math.random()*.14); U.light.intensity = 5.5*lv; tube.material.emissiveIntensity = .15 + .85*lv; amb.buzz(.004 + (tubeLevel < .5 ? .02 : 0));
+    lampPivot.rotation.z = Math.sin(t*1.31)*sway; lampPivot.rotation.x = Math.sin(t*1.07+1.3)*sway*.7; sway += (.025 - sway)*Math.min(1, dt*.35);
+    bulb.getWorldPosition(bulbW); if (toy.b.p.distanceTo(bulbW) < .34 && !toy.b.held) sway = Math.min(.5, sway + .22);
+    fridgeGlow.intensity = 1.6 * Math.min(1, -fridgeDoor.rotation.y/1.6); doorGlow.intensity = .9 + .5*Math.sin(t*.7) + (Math.random() < .01 ? 1.5 : 0); vendGlow.intensity = 2.2*(.9+Math.random()*.1);
+    for (let i=0;i<DUST;i++){ dustP[i*3+1] -= dt*(.012 + (i%5)*.004); dustP[i*3] += Math.sin(t*.3+dustS[i])*dt*.02; dustP[i*3+2] += Math.cos(t*.27+dustS[i])*dt*.02; if (dustP[i*3+1] < .5) dustP[i*3+1] = 1.9; } dustG.attributes.position.needsUpdate = true;
+    // every so often the building clears its throat. each player gets their own, so nobody can back you up.
+    if (net && (hauntT -= dt) <= 0){ hauntT = 22 + Math.random()*38; const k = Math.floor(Math.random()*5);
+      if (k===0){ burst = 14; } if (k===1){ sfx.thump({ x:3.3, y:1, z:1.7 }, .45); sway = Math.max(sway, .12); } if (k===2) sfx.groan({ x:-1+Math.random()*2, y:2.9, z:-3.3 });
+      if (k===3 && radio.on) sfx.crackle(radio.pos); if (k===4 && performance.now() > microUntil){ microUntil = performance.now()+1600; sfx.tone(sfx.at({ x:2.7, y:1.1, z:-1.75 }), 118, 118, 1.5, .03, 'sawtooth'); } } } };
+
 /* ------------------------------------------------------------------ moving the player */
 let station = null, yaw = 0, pitch = 0;
 function goStation(role){ station = role; const h = HOME[role||'lobby']; rig.position.set(h.x + (role ? 0 : (Math.random()-.5)*2.4), rig.position.y, h.z + (role ? 0 : -.6 + Math.random()*1.2)); rig.rotation.y = 0; yaw = 0; pitch = 0;
-  if (role) toy.drop(); gLobby.visible = !role; gWs.visible = role==='ws'; gDocs.visible = role==='docs'; gSw.visible = role==='sw'; radio.set(!role && !!net); redrawAll(); }
+  if (role) toy.drop(); gLobby.visible = !role; gWs.visible = role==='ws'; gDocs.visible = role==='docs'; gSw.visible = role==='sw'; radio.set(!role && !!net); amb.set(role, !!net); redrawAll(); }
 function hop(d){ const order = ['ws','docs','sw']; const i = order.indexOf(station); goStation(order[(i+d+3)%3]); audio.beep(520,.05); }
 goStation(null);
 function clampRoom(){ const h = HOME[station||'lobby'], lim = station ? 1.9 : 2.8; rig.position.x = Math.max(h.x-lim, Math.min(h.x+lim, rig.position.x)); rig.position.z = Math.max(h.z-lim+.9, Math.min(h.z+lim, rig.position.z)); }
@@ -730,13 +834,14 @@ const cv = $('gl');
 cv.addEventListener('pointermove', e => { mouse.set(e.clientX/innerWidth*2-1, -(e.clientY/innerHeight*2-1)); if (down){ const dx=e.clientX-down.lx, dy=e.clientY-down.ly; down.lx=e.clientX; down.ly=e.clientY; down.moved += Math.abs(dx)+Math.abs(dy); if (down.moved>6){ yaw -= dx*.004; pitch = Math.max(-1.2, Math.min(1.2, pitch - dy*.004)); } } });
 cv.addEventListener('pointerdown', e => { down = { lx:e.clientX, ly:e.clientY, moved:0 }; mouse.set(e.clientX/innerWidth*2-1, -(e.clientY/innerHeight*2-1)); });
 addEventListener('pointerup', () => { if (down && down.moved<=6 && !renderer.xr.isPresenting){ ray.setFromCamera(mouse, camera); click(cast(ray.ray.origin.clone(), ray.ray.direction.clone())); } down=null; });
-addEventListener('keydown', e => { if (e.target.tagName==='INPUT') return; keys[e.code]=true; if (e.code==='KeyM') voice.toggle(); if (e.code==='KeyF') toy.throwFlat(); if (e.code==='KeyG') toy.drop(); if (S && S.solo && S.phase==='live'){ if (e.code==='Digit1') goStation('ws'); if (e.code==='Digit2') goStation('docs'); if (e.code==='Digit3') goStation('sw'); } });
+addEventListener('keydown', e => { if (e.target.tagName==='INPUT') return; keys[e.code]=true; if (e.code==='KeyM') voice.toggle(); if (e.code==='KeyH') toggleMenu(); if (e.code==='PageUp') setHeight(.05); if (e.code==='PageDown') setHeight(-.05); if (e.code==='KeyF') toy.throwFlat(); if (e.code==='KeyG') toy.drop(); if (S && S.solo && S.phase==='live'){ if (e.code==='Digit1') goStation('ws'); if (e.code==='Digit2') goStation('docs'); if (e.code==='Digit3') goStation('sw'); } });
 addEventListener('keyup', e => keys[e.code]=false);
 
 // Quest Touch controllers: trigger = click, grip = mic mute, left stick = walk, right stick = snap turn
 const ctrls = [0,1].map(i => { const c = renderer.xr.getController(i), g = renderer.xr.getControllerGrip(i); rig.add(c); rig.add(g);
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0,0,-1)]), new THREE.LineBasicMaterial({ color:0x9fe8c0 })); line.scale.z = 3; c.add(line);
-  const hand = new THREE.Mesh(new THREE.BoxGeometry(.05,.03,.11), new THREE.MeshStandardMaterial({ color:0x2a3138 })); g.add(hand);
+  const hand = new THREE.Mesh(new THREE.BoxGeometry(.075,.032,.12), new THREE.MeshStandardMaterial({ color:0xb8b2a6, roughness:.7 })); hand.position.z = .02; hand.castShadow = true; g.add(hand);
+  const thumb = new THREE.Mesh(new THREE.BoxGeometry(.025,.028,.06), hand.material); thumb.position.set(i ? -.05 : .05, 0, -.01); thumb.castShadow = true; g.add(thumb);
   const o = { c, g, line, hand: 'none', hit:null, live:false };
   c.addEventListener('connected', e => { o.hand = e.data.handedness; o.src = e.data; o.live = true; line.visible = e.data.targetRayMode==='tracked-pointer'; if (o.hand==='left'){ g.add(wrist.mesh); wrist.mesh.position.set(0,.06,.04); wrist.mesh.rotation.set(-1.1,0,0); wrist.mesh.visible = true; wrist.redraw(); } });
   c.addEventListener('disconnected', () => { o.live=false; });
@@ -744,6 +849,21 @@ const ctrls = [0,1].map(i => { const c = renderer.xr.getController(i), g = rende
   c.addEventListener('squeezestart', () => toy.squeeze(o));
   return o; });
 let snapArmed = true, headAvg = 1.62, lift = 0, xrFrames = 0, blinkT = 0;
+/* ---- pocket menu: B or Y in the headset (H on a keyboard). Height lives here because nobody's floor is where
+   the headset thinks it is, and you cannot scoop a ball off a floor you cannot reach. */
+let hOff = 0; try { hOff = Math.max(-1, Math.min(.5, parseFloat(localStorage.getItem('deadair-height')) || 0)); } catch(e){}
+const menu = new Panel(rig, 720, 540, .5, 0, -10, 0); menu.mesh.visible = false; menu.mesh.material.fog = false; menu.mesh.material.depthTest = false; menu.mesh.renderOrder = 15;
+function setHeight(d){ hOff = d === null ? 0 : Math.max(-1, Math.min(.5, +(hOff + d).toFixed(2))); try { localStorage.setItem('deadair-height', hOff); } catch(e){} menu.redraw(); }
+menu.draw = (g, p) => { g.fillStyle = '#0d151b'; g.fillRect(0,0,p.W,p.H); g.strokeStyle = '#35d07f'; g.lineWidth = 4; g.strokeRect(2,2,p.W-4,p.H-4);
+  text(g, 'YOUR HEIGHT', 36, 60, '700 30px '+SANS, '#8aa0a8'); g.textAlign = 'right'; text(g, (hOff>0?'+':'') + Math.round(hOff*100) + ' cm', p.W-36, 62, '700 36px '+MONO, '#ffc857'); g.textAlign = 'left';
+  p.btn(36, 84, 310, 120, 'LOWER', () => setHeight(-.05), { font:'800 44px '+SANS }); p.btn(374, 84, 310, 120, 'HIGHER', () => setHeight(.05), { font:'800 44px '+SANS });
+  p.btn(36, 220, 310, 80, 'lower a lot', () => setHeight(-.2), { font:'600 28px '+SANS }); p.btn(374, 220, 310, 80, 'reset', () => setHeight(null), { font:'600 28px '+SANS });
+  p.btn(36, 330, 310, 80, 'mic: ' + (voice.local ? (voice.muted ? 'muted' : 'on') : 'none'), () => { voice.toggle(); menu.redraw(); }, { font:'600 28px '+SANS }); p.btn(374, 330, 310, 80, 'radio: ' + (radio.on ? 'on' : 'off'), () => { radio.toggle(); menu.redraw(); }, { font:'600 28px '+SANS });
+  p.btn(36, 430, 648, 80, 'close', () => toggleMenu(), { font:'600 28px '+SANS }); };
+function toggleMenu(){ const m = menu.mesh; m.visible = !m.visible; if (!m.visible){ m.position.y = -10; return; }
+  rig.updateMatrixWorld(true); camera.getWorldPosition(_o); camera.getWorldQuaternion(_q); _f.set(0,0,-1).applyQuaternion(_q); _f.y = 0; if (_f.lengthSq() < .01) _f.set(0,0,-1); _f.normalize();
+  _d.copy(_o).addScaledVector(_f, .62); _d.y = _o.y - .12; rig.worldToLocal(_d); m.position.copy(_d); _d.copy(_o); m.lookAt(_d); menu.redraw(); audio.beep(600,.05); }
+
 renderer.xr.addEventListener('sessionstart', () => { xrFrames = 0; });
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion(), _f = new THREE.Vector3(), _r = new THREE.Vector3();
 
@@ -757,7 +877,7 @@ function syncAvatars(){ if (!S) return;
     const tag = label(pl.name, pl.color); tag.position.y = .25; head.add(tag);
     const body = new THREE.Mesh(new THREE.CylinderGeometry(.14,.1,.5,12), mat);
     const l = new THREE.Mesh(new THREE.SphereGeometry(.045,12,10), mat), r = l.clone(); root.add(head, body, l, r); head.position.set(0,-10,0); scene.add(root);
-    avatars.set(id, { root, head, body, l, r, t:{} }); } }
+    root.traverse(o => { if (o.isMesh) o.castShadow = true; }); avatars.set(id, { root, head, body, l, r, t:{} }); } }
 function poseIn(id, m){ toy.poseIn(id, m); const a = avatars.get(id); if (!a) return; a.t = m; }
 function poseOut(){ if (!net || !S) return; camera.getWorldPosition(_o); camera.getWorldQuaternion(_q); const m = { t:'pose', h:[_o.x,_o.y,_o.z,_q.x,_q.y,_q.z,_q.w].map(v=>+v.toFixed(3)) };
   ctrls.forEach(o => { if (o.live && renderer.xr.isPresenting && (o.hand==='left'||o.hand==='right')){ o.g.getWorldPosition(_d); m[o.hand==='left'?'l':'r'] = [_d.x,_d.y,_d.z].map(v=>+v.toFixed(3)); } });
@@ -770,7 +890,7 @@ setInterval(() => { if (net && S && !net.isHost) net.toHost({ t:'ping', ts:perfo
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), .1), xr = renderer.xr.isPresenting, hits = [];
-  if (!xr){ camera.rotation.set(pitch, 0, 0, 'YXZ'); rig.rotation.y = yaw; rig.position.y = 0; lift = 0; headAvg = 1.62;
+  if (!xr){ camera.rotation.set(pitch, 0, 0, 'YXZ'); rig.rotation.y = yaw; rig.position.y = hOff; lift = 0; headAvg = 1.62;
     const f = (keys.KeyW||keys.ArrowUp?1:0) - (keys.KeyS||keys.ArrowDown?1:0), s = (keys.KeyD||keys.ArrowRight?1:0) - (keys.KeyA||keys.ArrowLeft?1:0);
     if (f||s){ rig.position.x += (-Math.sin(yaw)*f + Math.cos(yaw)*s) * 2.2*dt; rig.position.z += (-Math.cos(yaw)*f - Math.sin(yaw)*s) * 2.2*dt; clampRoom(); }
     ray.setFromCamera(mouse, camera); const h = cast(ray.ray.origin.clone(), ray.ray.direction.clone()); hits.push(h); dot.visible = false; showTip(h);
@@ -782,18 +902,19 @@ renderer.setAnimationLoop(() => {
     camera.getWorldPosition(_o); const hy = _o.y - rig.position.y; xrFrames++;
     if (xrFrames <= 20){ headAvg = hy; lift = headAvg < 1.4 ? 1.62 - headAvg : 0; }
     else { headAvg += (hy - headAvg) * Math.min(1, dt/1.2); lift += ((headAvg < 1.4 ? 1.62 - headAvg : 0) - lift) * Math.min(1, dt*3); }
-    rig.position.y = lift;
+    rig.position.y = lift + hOff;
     ctrls.forEach(o => { if (!o.live){ o.hit=null; return; } o.c.getWorldPosition(_o); o.c.getWorldQuaternion(_q); _d.set(0,0,-1).applyQuaternion(_q); o.hit = cast(_o.clone(), _d.clone()); o.line.scale.z = o.hit ? o.hit.dist : 3; hits.push(o.hit); if (o.hit) any = o.hit;
       const gp = o.src && o.src.gamepad; if (gp && gp.buttons && gp.buttons[4]){ const dn = gp.buttons[4].pressed; if (dn && !o.ax) voice.toggle(); o.ax = dn; }
+      if (gp && gp.buttons && gp.buttons[5]){ const dn = gp.buttons[5].pressed; if (dn && !o.by) toggleMenu(); o.by = dn; }
       if (gp && gp.axes.length>=4){ const ax = gp.axes[2], ay = gp.axes[3];
         if (o.hand==='left' && (Math.abs(ax)>.15 || Math.abs(ay)>.15)){ camera.getWorldQuaternion(_q); _f.set(0,0,-1).applyQuaternion(_q); _f.y=0; _f.normalize(); _r.set(_f.z*-1,0,_f.x); rig.position.addScaledVector(_f, -ay*1.8*dt); rig.position.addScaledVector(_r, ax*1.8*dt); clampRoom(); }
-        if (o.hand==='right'){ if (Math.abs(ax)<.3) snapArmed = true; else if (snapArmed && Math.abs(ax)>.7){ snapArmed=false; camera.getWorldPosition(_o); const a = -Math.sign(ax)*Math.PI/6; rig.position.sub(_o); rig.position.applyAxisAngle(THREE.Object3D.DEFAULT_UP, a); rig.position.add(_o); rig.position.y = lift; rig.rotation.y += a; } } } });
+        if (o.hand==='right'){ if (Math.abs(ax)<.3) snapArmed = true; else if (snapArmed && Math.abs(ax)>.7){ snapArmed=false; camera.getWorldPosition(_o); const a = -Math.sign(ax)*Math.PI/6; rig.position.sub(_o); rig.position.applyAxisAngle(THREE.Object3D.DEFAULT_UP, a); rig.position.add(_o); rig.position.y = lift + hOff; rig.rotation.y += a; } } } });
     dot.visible = !!any; if (any) dot.position.copy(any.point); showTip(hits.find(x => x && x.prop));
   }
   setHover(hits);
   fridgeDoor.rotation.y += ((fxState.fridge ? -1.9 : 0) - fridgeDoor.rotation.y) * Math.min(1, dt*6); mwWin.material.emissiveIntensity = performance.now() < microUntil ? 1.4 : 0;
   if (station==='sw' && (blinkT += dt) > .12){ blinkT = 0; for (let i=0;i<5;i++){ const l = leds[Math.floor(Math.random()*leds.length)]; l.material.emissiveIntensity = l.material.emissiveIntensity > .5 ? .12 : 1; } }
-  radio.listen(); if (!station) toy.step(dt, xr);
+  radio.listen(); if (!station){ toy.step(dt, xr); atmos.step(dt, clock.elapsedTime); }
   for (const a of avatars.values()){ const t = a.t; if (!t.h) continue; a.head.position.lerp(_o.set(t.h[0],t.h[1],t.h[2]), .35); a.head.quaternion.slerp(_q.set(t.h[3],t.h[4],t.h[5],t.h[6]), .35); a.body.position.set(a.head.position.x, a.head.position.y-.45, a.head.position.z);
     a.l.visible = !!t.l; a.r.visible = !!t.r; if (t.l) a.l.position.lerp(_d.set(t.l[0],t.l[1],t.l[2]), .4); if (t.r) a.r.position.lerp(_d.set(t.r[0],t.r[1],t.r[2]), .4); }
   renderer.render(scene, camera);
@@ -820,7 +941,7 @@ async function enter(hosting){
   } catch(e){ $('create').disabled = $('join').disabled = false; net = null; S = null;
     return say(e && e.type==='peer-unavailable' ? 'No room with that code. Check it with whoever made the room.' : e && e.type==='timeout' ? 'Could not reach that room. Check the code and try again.' : 'Could not connect ('+((e&&e.type)||'network')+'). Try again.'); }
   $('menu').style.display='none'; $('hud').style.display='block'; history.replaceState(null,'','?room='+code+(qs.get('net')?'&net='+qs.get('net'):''));
-  redrawAll(); hud(); voice.ui(); radio.set(!station);
+  redrawAll(); hud(); voice.ui(); radio.set(!station); amb.set(station, true);
   if (navigator.xr) document.body.appendChild(VRButton.createButton(renderer));
 }
 $('create').onclick = () => enter(true); $('join').onclick = () => enter(false);
@@ -829,7 +950,7 @@ $('micBtn').onclick = () => voice.toggle();
 $('copyLink').onclick = () => { const u = location.origin+location.pathname+'?room='+S.code; (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => $('copyLink').textContent='Copied', () => $('hudHint').textContent = u); };
 redrawAll();
 window.__game = { get S(){ return S; }, get SC(){ return SC; }, act, goStation, term, redrawAll, panels:{ lobby, pWs, pSw, pDocs }, remaining, macWin, macCisco,
-  fx:sendFx, fxState, props, radio, toy, look(y, pt, x, z){ yaw = y; pitch = pt||0; if (x!==undefined){ const h = HOME[station||'lobby']; rig.position.x = h.x+x; rig.position.z = h.z+z; } }, get station(){ return station; },
+  fx:sendFx, fxState, props, radio, toy, sfx, renderer, toggleMenu, setHeight, get hOff(){ return hOff; }, look(y, pt, x, z){ yaw = y; pitch = pt||0; if (x!==undefined){ const h = HOME[station||'lobby']; rig.position.x = h.x+x; rig.position.z = h.z+z; } }, get station(){ return station; },
   xy(p, i){ const b = p.buttons[i], v = new THREE.Vector3(((b.x+b.w/2)/p.W-.5)*p.mesh.geometry.parameters.width, (.5-(b.y+b.h/2)/p.H)*p.mesh.geometry.parameters.height, 0); p.mesh.localToWorld(v); v.project(camera); return [(v.x+1)/2*innerWidth, (1-v.y)/2*innerHeight]; } };
 </script>
 </body>

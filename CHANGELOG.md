@@ -53,6 +53,15 @@ Whoever touched it last runs its physics and tells the rest, so there is one
 ball and still no server. Because grip is now for grabbing, mute moved to A
 or X.
 
+Then the mood: the building is not well. The break room is lit by one hanging
+lamp over the table with a real shadow (a single 512 map, chunky on purpose),
+a tube that flickers, dust in the lamp's cone, stained walls and ceiling, a
+drag mark across the floor to a door marked SUB-BASEMENT B, and room tone with
+the occasional noise from the pipes. Ball sounds are synthesized per surface
+and never tuned the same twice. B or Y opens a pocket menu with a height
+control, saved per device, because the auto height left a seated player unable
+to reach the floor.
+
 Checked with three tabs on a flat screen, start to win, five tabs for the
 break room, and three tabs agreeing on where a thrown ball lands. The rackets
 have not been held in a real hand yet. NOT yet checked: a
