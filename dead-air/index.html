@@ -133,6 +133,7 @@ class LocalNet {
   async join(code){ this.isHost=false; this.myId='p'+Math.random().toString(36).slice(2,8); this.hostId='host'; this._open(code); }
   toHost(d){ this.ch.postMessage({to:'host', from:this.myId, d}); }
   toAll(d){ this.ch.postMessage({to:'*', from:this.myId, d}); }
+  toOne(id,d){ this.ch.postMessage({to:id, from:this.myId, d}); }
   voice(){ }
 }
 class PeerNet {
@@ -152,8 +153,9 @@ class PeerNet {
     this._calls(); }); }
   toHost(d){ if (this.hc && this.hc.open) this.hc.send(d); }
   toAll(d){ for (const c of this.conns.values()) if (c.open) c.send(d); }
+  toOne(id,d){ const c = this.conns.get(id); if (c && c.open) c.send(d); }
   _calls(){ this.peer.on('call', call => { call.answer(voice.stream()); this._wire(call); }); }
-  _wire(call){ this.calls.set(call.peer, call); call.on('stream', s => voice.attach(call.peer, s)); call.on('close', () => { this.calls.delete(call.peer); voice.detach(call.peer); }); call.on('error', () => this.calls.delete(call.peer)); }
+  _wire(call){ this.calls.set(call.peer, call); call.on('stream', s => { voice.attach(call.peer, s); try { call.peerConnection.getReceivers().forEach(r => { if ('jitterBufferTarget' in r) r.jitterBufferTarget = 0; if ('playoutDelayHint' in r) r.playoutDelayHint = 0; }); } catch(e){} }); call.on('close', () => { this.calls.delete(call.peer); voice.detach(call.peer); }); call.on('error', () => this.calls.delete(call.peer)); }
   // full mesh for voice: the peer with the smaller id places the call
   voice(ids){ for (const id of ids){ if (id===this.myId || this.calls.has(id) || !(this.myId < id)) continue; const call = this.peer.call(id, voice.stream()); if (call) this._wire(call); } }
 }
@@ -173,7 +175,7 @@ const audio = { _c:null, ctx(){ if (!this._c) this._c = new (window.AudioContext
   buzz(){ this.beep(110,.5,'sawtooth',.12); }, win(){ [523,659,784,1047].forEach((f,i)=>setTimeout(()=>this.beep(f,.3,'triangle',.1),i*140)); }, lose(){ [300,220,150].forEach((f,i)=>setTimeout(()=>this.beep(f,.5,'sawtooth',.1),i*300)); } };
 
 /* ------------------------------------------------------------------ game state (host owns it) */
-let net = null, S = null, SC = null, offset = 0, lastEvt = 0, myPhase = '';
+let net = null, S = null, SC = null, offset = 0, lastEvt = 0, myPhase = '', rtt = null;
 const hostNow = () => Date.now() + offset;
 const remaining = () => !S || S.phase==='lobby' ? DUR : DUR - ((S.phase==='live' ? hostNow() : S.endAt) - S.startAt) - S.penalty;
 const me = () => S && S.players[net.myId];
@@ -222,6 +224,8 @@ function onState(s, mine){
 function wireNet(){
   net.on = (from, m) => {
     if (m.t==='pose'){ if (net.isHost){ m.id = from; net.toAll(m); } if (m.id!==net.myId) poseIn(m.id, m); return; }
+    if (m.t==='ping'){ if (net.isHost) net.toOne(from, { t:'pong', ts:m.ts }); return; }
+    if (m.t==='pong'){ rtt = Math.round(performance.now() - m.ts); return; }
     if (net.isHost && m.t==='act') hostApply(from, m.a);
     if (!net.isHost && m.t==='state') onState(m.s, false);
   };
@@ -454,13 +458,13 @@ pDocs.draw = (g, p) => { header(g, p, 'THE BINDER', 'docs'); if (!S) return; if 
 const wrist = new Panel(scene, 420, 200, .16, 0, 0, 0); wrist.clickable = false; wrist.mesh.visible = false;
 wrist.draw = (g, p) => { g.fillStyle='#0d151b'; g.fillRect(0,0,p.W,p.H); const ms = remaining(); g.textAlign='center';
   text(g, fmtTime(ms), p.W/2, 104, '800 96px '+MONO, ms<120000 && S && S.phase==='live' ? '#ff5d5d' : '#ffc857');
-  text(g, voice.label()+(S?'   '+S.code:''), p.W/2, 168, '700 34px '+SANS, voice.muted||!voice.local ? '#ff7a7a' : '#35d07f'); g.textAlign='left'; };
+  text(g, voice.label()+(net ? '   '+(net.isHost ? 'HOST' : rtt==null ? '-- ms' : rtt+' ms') : ''), p.W/2, 168, '700 34px '+SANS, voice.muted||!voice.local ? '#ff7a7a' : '#35d07f'); g.textAlign='left'; };
 
 function redrawAll(){ if (S && (!SC || SC.seed!==S.seed)){ SC = scenario(S.seed); SC.seed = S.seed; }
   // only repaint the screen you are standing at (plus the wrist clock): big canvas uploads are not free on a headset
   const here = { ws:pWs, docs:pDocs, sw:pSw }[station] || lobby; here.redraw(); wrist.redraw(); onAir.material.emissive.setHex(S && S.phase==='live' ? 0xff2020 : S && S.phase==='won' ? 0x20ff70 : 0x000000); }
 function redrawTimers(){ if (S && S.phase==='live') redrawAll(); else wrist.redraw(); }
-function hud(){ if (!S) return; $('hudCode').textContent = S.code; $('hudTime').textContent = fmtTime(remaining()); }
+function hud(){ if (!S) return; $('hudCode').textContent = S.code; $('hudTime').textContent = fmtTime(remaining()); $('hudMic').textContent = voice.label().toLowerCase() + (net.isHost ? ' | host' : rtt==null ? '' : ' | '+rtt+' ms'); }
 
 /* ------------------------------------------------------------------ moving the player */
 let station = null, yaw = 0, pitch = 0;
@@ -514,7 +518,8 @@ function poseIn(id, m){ const a = avatars.get(id); if (!a) return; a.t = m; }
 function poseOut(){ if (!net || !S) return; camera.getWorldPosition(_o); camera.getWorldQuaternion(_q); const m = { t:'pose', h:[_o.x,_o.y,_o.z,_q.x,_q.y,_q.z,_q.w].map(v=>+v.toFixed(3)) };
   ctrls.forEach(o => { if (o.live && renderer.xr.isPresenting && (o.hand==='left'||o.hand==='right')){ o.g.getWorldPosition(_d); m[o.hand==='left'?'l':'r'] = [_d.x,_d.y,_d.z].map(v=>+v.toFixed(3)); } });
   if (net.isHost){ m.id = net.myId; net.toAll(m); } else net.toHost(m); }
-setInterval(poseOut, 100);
+setInterval(poseOut, 50);
+setInterval(() => { if (net && S && !net.isHost) net.toHost({ t:'ping', ts:performance.now() }); }, 2000);
 
 /* ------------------------------------------------------------------ frame loop */
 const clock = new THREE.Clock();
