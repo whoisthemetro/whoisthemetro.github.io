@@ -4,6 +4,21 @@ what changed in the room, newest first. every push to main goes
 straight to whoisthemetro.com, so each line here shipped the day
 it says it did.
 
+## 2026-12-28 — /dead-air/: mouse look, and voices that come from people
+
+On a computer the first click captures the mouse and it steers the camera, with
+a dot in the middle that does the clicking. Esc lets go. Touch keeps dragging.
+
+In the break room every voice now comes from the person's head (HRTF panner),
+and a short synthesized room reverb grows with distance, so somebody in the far
+corner sounds like it. The desks in a round are in different rooms, so those
+voices stay a plain intercom. The radio falls off fast: about 12 dB down in the
+middle of the room, over 20 at the far door. Remote streams must ALSO play
+through a muted `<audio>` element or Chrome feeds Web Audio silence.
+
+Measured per ear with a real WebRTC call on one machine. Not heard by a person
+in a headset yet.
+
 ## 2026-12-28 — /dead-air/ goes down: three floors, three new problems
 
 Played by real people and liked, so it is now a shift with three floors. Every

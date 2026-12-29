@@ -31,6 +31,8 @@
   #hud .hint { color:var(--dim); font-family:inherit; font-size:12px; margin-top:6px; white-space:normal; }
   #hud button { padding:6px 10px; font-size:12px; margin-top:8px; margin-right:6px; }
   #VRButton { z-index:6 !important; }
+  #cross { position:fixed; left:50%; top:50%; width:8px; height:8px; margin:-4px 0 0 -4px; border-radius:50%; background:#fff; box-shadow:0 0 0 2px rgba(0,0,0,.55); z-index:4; display:none; pointer-events:none; }
+  #cross.on { background:var(--go); transform:scale(1.9); }
 </style>
 <script type="importmap">
 { "imports": {
@@ -42,6 +44,7 @@
 </head>
 <body>
 <canvas id="gl"></canvas>
+<div id="cross"></div>
 
 <div id="menu"><div class="card">
   <h1>DEAD <span>AIR</span></h1>
@@ -58,7 +61,7 @@
 
 <div id="hud">
   <div>ROOM <b id="hudCode">----</b> &nbsp; <span class="t" id="hudTime">15:00</span> &nbsp; <span id="hudMic">mic off</span></div>
-  <div class="hint" id="hudHint">Click things. Drag to look. WASD walks. M mutes. Racket: click it, click the ball, F throws, G puts it back. H: menu.</div>
+  <div class="hint" id="hudHint">Click once to look around with the mouse, Esc to let go. Click things with the dot. WASD walks. M mutes. Racket: click it, click the ball, F throws, G puts it back. H: menu.</div>
   <button id="copyLink" class="alt">Copy invite link</button><button id="micBtn" class="alt">Mute</button>
 </div>
 
@@ -164,10 +167,22 @@ class PeerNet {
 const voice = { local:null, muted:false, els:new Map(), silent:null,
   async init(){ try { this.local = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:true, noiseSuppression:true, autoGainControl:true } }); } catch(e){ this.local=null; } this.ui(); },
   stream(){ if (this.local) return this.local; if (!this.silent){ const ac = audio.ctx(); this.silent = ac.createMediaStreamDestination().stream; } return this.silent; },
-  attach(id, s){ let a = this.els.get(id); if (!a){ a = new Audio(); a.autoplay = true; this.els.set(id,a); } a.srcObject = s; a.play().catch(()=>{}); this.scope(); },
+  // every voice comes out of the person it belongs to. dry goes through an HRTF panner at their head; wet goes to one
+  // shared break-room reverb and grows with distance, so across the room you hear them AND the room. During a round
+  // the desks are 40 m apart, so there it is a plain intercom instead.
+  attach(id, s){ let a = this.els.get(id); if (!a){ a = new Audio(); a.autoplay = true; this.els.set(id,a); } a.srcObject = s; a.muted = true; a.play().catch(()=>{});   // chrome only feeds a remote stream to web audio while an element is also playing it
+    this.unwire(a); try { const c = audio.ctx(), n = a.n = { src:c.createMediaStreamSource(s), gate:c.createGain(), pan:c.createPanner(), dry:c.createGain(), send:c.createGain(), flat:c.createGain() };
+      n.pan.panningModel = 'HRTF'; n.pan.distanceModel = 'inverse'; n.pan.refDistance = 1.2; n.pan.rolloffFactor = .75; n.dry.gain.value = 0; n.send.gain.value = 0; n.flat.gain.value = 1;
+      n.src.connect(n.gate); n.gate.connect(n.dry).connect(n.pan).connect(this.bus()); n.gate.connect(n.send).connect(room3.input()); n.gate.connect(n.flat).connect(this.bus()); } catch(e){ a.n = null; }
+    this.scope(); },
+  bus(){ if (!this._b){ const c = audio.ctx(); this._b = c.createGain(); this._b.connect(c.destination); } return this._b; },
+  unwire(a){ if (a.n){ for (const k in a.n) try { a.n[k].disconnect(); } catch(e){} a.n = null; } },
   // people in a live round only hear each other; everybody in the break room hears the break room
-  scope(){ if (!S || !net) return; const g = id => (S.phase==='live' && S.players[id] && S.players[id].role) ? 'game' : 'room', mine = g(net.myId); for (const [id,a] of this.els) a.muted = g(id) !== mine; },
-  detach(id){ const a=this.els.get(id); if (a){ a.srcObject=null; this.els.delete(id); } },
+  scope(){ if (!S || !net) return; const g = id => (S.phase==='live' && S.players[id] && S.players[id].role) ? 'game' : 'room', mine = g(net.myId); for (const [id,a] of this.els){ const on = g(id) === mine; if (a.n){ a.muted = true; a.n.gate.gain.value = on ? 1 : 0; } else a.muted = !on; } },
+  place(){ if (!this.els.size) return; const t = audio.ctx().currentTime; camera.getWorldPosition(_o); for (const [id,a] of this.els){ const n = a.n, av = avatars.get(id); if (!n) continue; const h = av && av.t.h, d = h ? Math.hypot(h[0]-_o.x, h[1]-_o.y, h[2]-_o.z) : 99, near = !station && d < 12;
+      if (near){ if (n.pan.positionX){ n.pan.positionX.setTargetAtTime(h[0], t, .04); n.pan.positionY.setTargetAtTime(h[1], t, .04); n.pan.positionZ.setTargetAtTime(h[2], t, .04); } else n.pan.setPosition(h[0],h[1],h[2]); }
+      n.dry.gain.setTargetAtTime(near ? 1.25 : 0, t, .08); n.flat.gain.setTargetAtTime(near ? 0 : 1, t, .08); n.send.gain.setTargetAtTime(near ? Math.max(0, Math.min(1, (d-.9)/4.5))*.8 : 0, t, .08); } },
+  detach(id){ const a=this.els.get(id); if (a){ this.unwire(a); a.srcObject=null; this.els.delete(id); } },
   toggle(){ if (!this.local) return; this.muted=!this.muted; this.local.getAudioTracks().forEach(t => t.enabled=!this.muted); this.ui(); audio.beep(this.muted?300:700,.06); },
   label(){ return !this.local ? 'NO MIC' : this.muted ? 'MUTED' : 'MIC ON'; },
   ui(){ $('hudMic').textContent = this.label().toLowerCase(); $('micBtn').textContent = this.muted?'Unmute':'Mute'; if (typeof wrist!=='undefined') wrist.redraw(); } };
@@ -175,6 +190,13 @@ const voice = { local:null, muted:false, els:new Map(), silent:null,
 const audio = { _c:null, ctx(){ if (!this._c) this._c = new (window.AudioContext||window.webkitAudioContext)(); if (this._c.state==='suspended') this._c.resume(); return this._c; },
   beep(f=600,d=.08,type='sine',v=.08){ try { const c=this.ctx(), o=c.createOscillator(), g=c.createGain(); o.type=type; o.frequency.value=f; g.gain.setValueAtTime(v,c.currentTime); g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+d); o.connect(g).connect(c.destination); o.start(); o.stop(c.currentTime+d); } catch(e){} },
   buzz(){ this.beep(110,.5,'sawtooth',.12); }, win(){ [523,659,784,1047].forEach((f,i)=>setTimeout(()=>this.beep(f,.3,'triangle',.1),i*140)); }, lose(){ [300,220,150].forEach((f,i)=>setTimeout(()=>this.beep(f,.5,'sawtooth',.1),i*300)); } };
+
+const room3 = { conv:null,
+  input(){ if (!this.conv){ const c = audio.ctx(), sr = c.sampleRate, n = Math.floor(sr*.42), b = c.createBuffer(2, n, sr);
+      for (let ch=0; ch<2; ch++){ const d = b.getChannelData(ch), r = mulberry(307+ch); let lp = 0;
+        for (let i=0;i<n;i++){ const t = i/sr; if (t < .011) continue; const k = .55*Math.exp(-t*9); lp += ((r()*2-1) - lp)*(.12+k); d[i] = lp*Math.exp(-t*15.5)*.5; }   // tail: darker as it dies
+        [[.0063,.5],[.0091,.42],[.0137,.36],[.0182,.3],[.0241,.24],[.0315,.17]].forEach(([t,g],i) => { d[Math.floor((t + (ch ? .0011 : 0)*(i%2?1:-1))*sr)] += g*(i%3===2?-1:1); }); }   // first bounces: walls, ceiling, vinyl
+      this.conv = c.createConvolver(); this.conv.buffer = b; this.conv.connect(voice.bus()); } return this.conv; } };
 
 /* ------------------------------------------------------------------ game state (host owns it) */
 const seen = {};   // host: when each player last sent a pose
@@ -806,10 +828,10 @@ const radio = { buf:null, src:null, gain:null, pan:null, on:true, want:false, lo
   async load(){ if (this.buf || this.loading) return; this.loading = true; try { const r = await fetch(RADIO_URL); if (!r.ok) throw 0; this.buf = await audio.ctx().decodeAudioData(await r.arrayBuffer()); } catch(e){ this.buf = null; } this.loading = false; this.sync(); },
   chain(){ const c = audio.ctx(), hp = c.createBiquadFilter(), pk = c.createBiquadFilter(), lp = c.createBiquadFilter(), ws = c.createWaveShaper(); hp.type='highpass'; hp.frequency.value=360; pk.type='peaking'; pk.frequency.value=1500; pk.Q.value=1; pk.gain.value=7; lp.type='lowpass'; lp.frequency.value=3600;
     const k = new Float32Array(1024); for (let i=0;i<1024;i++){ const x = i/512-1; k[i] = Math.tanh(2.2*x); } ws.curve = k;
-    this.gain = c.createGain(); this.gain.gain.value = 0; this.pan = c.createPanner(); this.pan.panningModel = 'HRTF'; this.pan.distanceModel = 'inverse'; this.pan.refDistance = 1.3; this.pan.rolloffFactor = 1.1;
+    this.gain = c.createGain(); this.gain.gain.value = 0; this.pan = c.createPanner(); this.pan.panningModel = 'HRTF'; this.pan.distanceModel = 'inverse'; this.pan.refDistance = .8; this.pan.rolloffFactor = 2.4;
     if (this.pan.positionX){ this.pan.positionX.value = this.pos.x; this.pan.positionY.value = this.pos.y; this.pan.positionZ.value = this.pos.z; } else this.pan.setPosition(this.pos.x, this.pos.y, this.pos.z);
     hp.connect(pk).connect(lp).connect(ws).connect(this.gain).connect(this.pan).connect(c.destination); this.head = hp; },
-  sync(){ const should = this.want && this.on && !!this.buf; if (!should && !this.src) return; const c = audio.ctx(); if (should && !this.src){ if (!this.gain) this.chain(); this.src = c.createBufferSource(); this.src.buffer = this.buf; this.src.loop = true; this.src.connect(this.head); this.src.start(); this.gain.gain.setTargetAtTime(.6, c.currentTime, .4); }
+  sync(){ const should = this.want && this.on && !!this.buf; if (!should && !this.src) return; const c = audio.ctx(); if (should && !this.src){ if (!this.gain) this.chain(); this.src = c.createBufferSource(); this.src.buffer = this.buf; this.src.loop = true; this.src.connect(this.head); this.src.start(); this.gain.gain.setTargetAtTime(.75, c.currentTime, .4); }
     else if (!should && this.src){ const s = this.src; this.src = null; this.gain.gain.setTargetAtTime(0, c.currentTime, .25); setTimeout(() => { try { s.stop(); s.disconnect(); } catch(e){} }, 1500); } },
   set(want){ this.want = want; this.sync(); },
   toggle(){ this.on = !this.on; try { localStorage.setItem('deadair-music', this.on?'on':'off'); } catch(e){} audio.beep(this.on?700:300,.06); this.sync(); redrawAll(); },
@@ -910,7 +932,7 @@ const toy = (() => {
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.2;
 const sfx = { nb:null, last:0,
   noise(){ if (!this.nb){ const c = audio.ctx(), b = c.createBuffer(1, c.sampleRate, c.sampleRate), d = b.getChannelData(0); for (let i=0;i<d.length;i++) d[i] = Math.random()*2-1; this.nb = b; } return this.nb; },
-  at(pos){ const c = audio.ctx(); if (!pos) return c.destination; const p = c.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 1; p.rolloffFactor = 1.2; if (p.positionX){ p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z; } else p.setPosition(pos.x,pos.y,pos.z); p.connect(c.destination); return p; },
+  at(pos){ const c = audio.ctx(); if (!pos) return c.destination; const p = c.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 1; p.rolloffFactor = 1.2; if (p.positionX){ p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z; } else p.setPosition(pos.x,pos.y,pos.z); p.connect(c.destination); if (!station){ const w = c.createGain(); w.gain.value = .3; p.connect(w).connect(room3.input()); } return p; },
   tone(out, f0, f1, dur, vol, type='sine', delay=0){ const c = audio.ctx(), t = c.currentTime+delay, o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20,f1), t+dur); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(vol, t+.004); g.gain.exponentialRampToValueAtTime(.0001, t+dur); o.connect(g).connect(out); o.start(t); o.stop(t+dur+.02); },
   hiss(out, f0, f1, q, dur, vol, type='bandpass', delay=0){ const c = audio.ctx(), t = c.currentTime+delay, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noise(); s.loop = true; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30,f1), t+dur); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(vol, t+Math.min(.03,dur*.3)); g.gain.exponentialRampToValueAtTime(.0001, t+dur); s.connect(f).connect(g).connect(out); s.start(t, Math.random()*.8); s.stop(t+dur+.02); },
   // a bounce: every surface has its own voice, and no two hits are tuned the same
@@ -1083,9 +1105,16 @@ function setHover(list){ panels.forEach(p => { const h = list.find(x => x && x.p
 // desktop mouse
 const mouse = new THREE.Vector2(9,9); let down = null, keys = {};
 const cv = $('gl');
-cv.addEventListener('pointermove', e => { mouse.set(e.clientX/innerWidth*2-1, -(e.clientY/innerHeight*2-1)); if (down){ const dx=e.clientX-down.lx, dy=e.clientY-down.ly; down.lx=e.clientX; down.ly=e.clientY; down.moved += Math.abs(dx)+Math.abs(dy); if (down.moved>6){ yaw -= dx*.004; pitch = Math.max(-1.2, Math.min(1.2, pitch - dy*.004)); } } });
-cv.addEventListener('pointerdown', e => { down = { lx:e.clientX, ly:e.clientY, moved:0 }; mouse.set(e.clientX/innerWidth*2-1, -(e.clientY/innerHeight*2-1)); });
-addEventListener('pointerup', () => { if (down && down.moved<=6 && !renderer.xr.isPresenting){ ray.setFromCamera(mouse, camera); click(cast(ray.ray.origin.clone(), ray.ray.direction.clone())); } down=null; });
+// mouse look: the first click on the room captures the mouse, after that moving it turns your head and the dot in
+// the middle does the clicking. Esc gives the mouse back. Touch, and browsers that refuse the lock, keep click-and-drag.
+const locked = () => document.pointerLockElement === cv; let lockT = 0;
+async function lockMouse(){ if (locked() || renderer.xr.isPresenting || !net || !cv.requestPointerLock) return; try { await cv.requestPointerLock(); } catch(e){} }
+document.addEventListener('pointerlockchange', () => { lockT = performance.now(); down = null; $('cross').style.display = locked() ? 'block' : 'none'; if (locked()) mouse.set(0,0); });
+document.addEventListener('mousemove', e => { if (!locked() || performance.now()-lockT < 60) return; const mx = Math.max(-150, Math.min(150, e.movementX||0)), my = Math.max(-150, Math.min(150, e.movementY||0)); yaw -= mx*.0022; pitch = Math.max(-1.45, Math.min(1.45, pitch - my*.0022)); });
+renderer.xr.addEventListener('sessionstart', () => { if (locked()) document.exitPointerLock(); });
+cv.addEventListener('pointermove', e => { if (locked()) return; mouse.set(e.clientX/innerWidth*2-1, -(e.clientY/innerHeight*2-1)); if (down){ const dx=e.clientX-down.lx, dy=e.clientY-down.ly; down.lx=e.clientX; down.ly=e.clientY; down.moved += Math.abs(dx)+Math.abs(dy); if (down.moved>6){ yaw -= dx*.004; pitch = Math.max(-1.2, Math.min(1.2, pitch - dy*.004)); } } });
+cv.addEventListener('pointerdown', e => { if (e.button) return; down = { lx:e.clientX, ly:e.clientY, moved:0, touch:e.pointerType==='touch', was:locked() }; if (locked()) return; mouse.set(e.clientX/innerWidth*2-1, -(e.clientY/innerHeight*2-1)); });
+addEventListener('pointerup', () => { if (down && down.moved<=6 && !renderer.xr.isPresenting){ ray.setFromCamera(mouse, camera); const h = cast(ray.ray.origin.clone(), ray.ray.direction.clone()); const live = h && (h.prop || h.idx>=0); if (down.was || down.touch || live) click(h); if (!down.was && !down.touch) lockMouse(); } down=null; });
 addEventListener('keydown', e => { if (e.target.tagName==='INPUT') return; keys[e.code]=true; if (e.code==='KeyM') voice.toggle(); if (e.code==='KeyH') toggleMenu(); if (e.code==='PageUp') setHeight(.05); if (e.code==='PageDown') setHeight(-.05); if (e.code==='KeyF') toy.throwFlat(); if (e.code==='KeyG') toy.drop(); if (S && S.solo && S.phase==='live'){ if (e.code==='Digit1') goStation('ws'); if (e.code==='Digit2') goStation('docs'); if (e.code==='Digit3') goStation('sw'); } });
 addEventListener('keyup', e => keys[e.code]=false);
 
@@ -1146,6 +1175,7 @@ renderer.setAnimationLoop(() => {
     const f = (keys.KeyW||keys.ArrowUp?1:0) - (keys.KeyS||keys.ArrowDown?1:0), s = (keys.KeyD||keys.ArrowRight?1:0) - (keys.KeyA||keys.ArrowLeft?1:0);
     if (f||s){ rig.position.x += (-Math.sin(yaw)*f + Math.cos(yaw)*s) * 2.2*dt; rig.position.z += (-Math.cos(yaw)*f - Math.sin(yaw)*s) * 2.2*dt; clampRoom(); }
     ray.setFromCamera(mouse, camera); const h = cast(ray.ray.origin.clone(), ray.ray.direction.clone()); hits.push(h); dot.visible = false; showTip(h);
+    $('cross').className = h && (h.prop || (h.idx>=0 && !h.panel.buttons[h.idx].off)) ? 'on' : '';
     cv.style.cursor = h && (h.prop || (h.idx>=0 && !h.panel.buttons[h.idx].off)) ? 'pointer' : 'grab';
   } else {
     let any = null;
@@ -1166,7 +1196,7 @@ renderer.setAnimationLoop(() => {
   setHover(hits); stepFloor(dt, clock.elapsedTime);
   fridgeDoor.rotation.y += ((fxState.fridge ? -1.9 : 0) - fridgeDoor.rotation.y) * Math.min(1, dt*6); mwWin.material.emissiveIntensity = performance.now() < microUntil ? 1.4 : 0;
   if (station==='sw' && (blinkT += dt) > .12){ blinkT = 0; for (let i=0;i<5;i++){ const l = leds[Math.floor(Math.random()*leds.length)]; l.material.emissiveIntensity = l.material.emissiveIntensity > .5 ? .12 : 1; } }
-  radio.listen(); if (!station){ toy.step(dt, xr); atmos.step(dt, clock.elapsedTime); }
+  radio.listen(); if (net) voice.place(); if (!station){ toy.step(dt, xr); atmos.step(dt, clock.elapsedTime); }
   for (const a of avatars.values()){ const t = a.t; if (!t.h) continue; a.head.position.lerp(_o.set(t.h[0],t.h[1],t.h[2]), .35); a.head.quaternion.slerp(_q.set(t.h[3],t.h[4],t.h[5],t.h[6]), .35); a.body.position.set(a.head.position.x, a.head.position.y-.45, a.head.position.z);
     a.l.visible = !!t.l; a.r.visible = !!t.r; if (t.l) a.l.position.lerp(_d.set(t.l[0],t.l[1],t.l[2]), .4); if (t.r) a.r.position.lerp(_d.set(t.r[0],t.r[1],t.r[2]), .4); }
   renderer.render(scene, camera);
@@ -1202,7 +1232,7 @@ $('micBtn').onclick = () => voice.toggle();
 $('copyLink').onclick = () => { const u = location.origin+location.pathname+'?room='+S.code; (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => $('copyLink').textContent='Copied', () => $('hudHint').textContent = u); };
 redrawAll();
 window.__game = { get S(){ return S; }, get SC(){ return SC; }, act, goStation, term, redrawAll, panels:{ lobby, pWs, pSw, pDocs }, remaining, macWin, macCisco,
-  LV, FLOORS, FT, doors, viewLevel, setFloor, get LD(){ return S && isFloors() ? lvData(S.level, S.seed) : null; }, passDoor, fx:sendFx, fxState, props, radio, toy, sfx, renderer, toggleMenu, setHeight, get hOff(){ return hOff; }, look(y, pt, x, z){ yaw = y; pitch = pt||0; if (x!==undefined){ const h = HOME[station||'lobby']; rig.position.x = h.x+x; rig.position.z = h.z+z; } }, get station(){ return station; },
+  voice, audio, avatars, room3, LV, FLOORS, FT, doors, viewLevel, setFloor, get LD(){ return S && isFloors() ? lvData(S.level, S.seed) : null; }, passDoor, fx:sendFx, fxState, props, radio, toy, sfx, renderer, toggleMenu, setHeight, get hOff(){ return hOff; }, look(y, pt, x, z){ yaw = y; pitch = pt||0; if (x!==undefined){ const h = HOME[station||'lobby']; rig.position.x = h.x+x; rig.position.z = h.z+z; } }, get station(){ return station; }, get view(){ return [yaw, pitch]; },
   xy(p, i){ const b = p.buttons[i], v = new THREE.Vector3(((b.x+b.w/2)/p.W-.5)*p.mesh.geometry.parameters.width, (.5-(b.y+b.h/2)/p.H)*p.mesh.geometry.parameters.height, 0); p.mesh.localToWorld(v); v.project(camera); return [(v.x+1)/2*innerWidth, (1-v.y)/2*innerHeight]; } };
 </script>
 </body>
