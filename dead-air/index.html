@@ -71,7 +71,7 @@ const $ = id => document.getElementById(id);
 const DUR = 15 * 60 * 1000;
 const ROLES = { ws:'Workstation', docs:'Docs', sw:'Server room' };
 const ROLE_BLURB = {
-  ws:'Sits at the broken graphics machine. Runs commands, reads out what it says.',
+  ws:'Sits at the broken machine. Runs commands, reads out what it says.',
   docs:'Holds the binder: network plan, patch map, runbooks. Knows what right looks like.',
   sw:'Stands at the switch. Finds things by MAC and pulls the plug on a port.' };
 const COLORS = ['#35d07f','#ffc857','#5db7ff','#ff7ab6','#b48cff','#ff8a4c'];
@@ -177,23 +177,31 @@ const audio = { _c:null, ctx(){ if (!this._c) this._c = new (window.AudioContext
   buzz(){ this.beep(110,.5,'sawtooth',.12); }, win(){ [523,659,784,1047].forEach((f,i)=>setTimeout(()=>this.beep(f,.3,'triangle',.1),i*140)); }, lose(){ [300,220,150].forEach((f,i)=>setTimeout(()=>this.beep(f,.5,'sawtooth',.1),i*300)); } };
 
 /* ------------------------------------------------------------------ game state (host owns it) */
-let net = null, S = null, SC = null, offset = 0, lastEvt = 0, myPhase = '', rtt = null, ballMemo = null;
+const seen = {};   // host: when each player last sent a pose
+let myView = '', doorWas = false, net = null, S = null, SC = null, offset = 0, lastEvt = 0, myPhase = '', rtt = null, ballMemo = null;
 const hostNow = () => Date.now() + offset;
-const remaining = () => !S || S.phase==='lobby' ? DUR : DUR - ((S.phase==='live' ? hostNow() : S.endAt) - S.startAt) - S.penalty;
+const remaining = () => !S || S.phase==='lobby' ? DUR : S.budget - ((S.phase==='live' ? (S.frozen || hostNow()) : S.endAt) - S.startAt) - S.penalty;
 const me = () => S && S.players[net.myId];
 const myRole = () => (me() && me().role) || null;
 
-function newState(code){ return { code, phase:'lobby', players:{}, seed:1, startAt:0, endAt:0, penalty:0, solo:false, rogueShut:false, lease:'bad', renewN:0, events:[], fx:{}, now:Date.now() }; }
+function newState(code){ return { code, phase:'lobby', shift:'floors', first:0, level:0, p:{}, door:false, through:{}, frozen:0, budget:DUR, players:{}, seed:1, startAt:0, endAt:0, penalty:0, solo:false, rogueShut:false, lease:'bad', renewN:0, events:[], fx:{}, now:Date.now() }; }
 function evt(msg, pen=0){ S.penalty += pen*1000; S.events.push({ msg, pen, n:S.events.length+1 }); if (S.events.length>30) S.events.shift(); }
 function hostApply(pid, a){
   const p = S.players[pid];
   switch (a.a){
-    case 'hello': if (!p){ if (pid !== net.myId){ const bm = ballMemo && (!toy.last() || ballMemo.s >= toy.last().s) ? ballMemo : toy.last(); if (bm) setTimeout(() => net.toOne(pid, bm), 300); } const used = Object.values(S.players).map(x=>x.color); S.players[pid] = { name:String(a.name||'Player').slice(0,14), color:COLORS.find(c=>!used.includes(c))||'#fff', role:null }; } break;
-    case 'role': if (p && S.phase==='lobby'){ const taken = Object.entries(S.players).find(([id,x]) => x.role===a.role && id!==pid); if (!taken) p.role = (p.role===a.role ? null : a.role); } break;
-    case 'solo': if (S.phase==='lobby') S.solo = !S.solo; break;
+    case 'hello': if (!p){ if (pid !== net.myId){ const bm = ballMemo && (!toy.last() || ballMemo.s >= toy.last().s) ? ballMemo : toy.last(); if (bm) setTimeout(() => net.toOne(pid, bm), 300); } const used = Object.values(S.players).map(x=>x.color); const nm = String(a.name||'Player').slice(0,14), ghost = Object.keys(S.players).find(id => id!==net.myId && S.players[id].name===nm && nm!=='Player' && Date.now() - (seen[id]||0) > 4000);
+      S.players[pid] = ghost ? S.players[ghost] : { name:nm, color:COLORS.find(c=>!used.includes(c))||'#fff', role:null }; seen[pid] = Date.now(); if (ghost){ if (S.through[ghost]) S.through[pid] = true; delete S.through[ghost]; delete S.players[ghost]; for (let i=0;i<4;i++) if (S.fx['rk'+i]===ghost) S.fx['rk'+i] = null; toy.orphan(ghost); } } break;
+    case 'role': if (p && S.phase==='live' && !p.role && ROLES[a.role] && !Object.values(S.players).some(x => x.role===a.role)){ p.role = a.role; if (!S.solo) evt(p.name+' takes over: '+ROLES[a.role]+'.'); break; }
+      if (p && S.phase==='lobby'){ const taken = Object.entries(S.players).find(([id,x]) => x.role===a.role && id!==pid); if (!taken) p.role = (p.role===a.role ? null : a.role); } break;
+    case 'solo': if (S.phase==='lobby'){ S.solo = !S.solo; if (!S.solo) S.first = 0; } break;
+    case 'shift': if (S.phase==='lobby'){ const list = S.solo ? [['floors',0],['floors',1],['floors',2],['router',0]] : [['floors',0],['router',0]]; const i = list.findIndex(x => x[0]===S.shift && x[1]===S.first); [S.shift, S.first] = list[(i+1)%list.length]; } break;
     case 'start': { if (S.phase!=='lobby') break; const roles = Object.values(S.players).map(x=>x.role).filter(Boolean);
-      if (roles.length===3 || (S.solo && roles.length>=1)){ S.phase='live'; S.seed = 1 + Math.floor(Math.random()*1e9); S.startAt=Date.now(); S.penalty=0; S.rogueShut=false; S.lease='bad'; S.renewN=0; S.events=[]; evt('Fifteen minutes to air. GFX-01 cannot see the audio desk.'); } break; }
-    case 'shut': { if (S.phase!=='live') break; const sc = scenario(S.seed), d = sc.ports[a.port], right = d ? d.loc : 'Spare (nothing patched)';
+      if (roles.length===3 || (S.solo && roles.length>=1)){ S.phase='live'; S.seed = 1 + Math.floor(Math.random()*1e9); S.startAt=Date.now(); S.penalty=0; S.rogueShut=false; S.lease='bad'; S.renewN=0; S.events=[]; S.frozen=0; S.door=false; S.through={}; S.level=0; S.budget=DUR; if (S.shift==='floors'){ S.budget = FLOOR_RETRY[S.first]*60000; hostFloor(S.first); } else evt('Fifteen minutes to air. GFX-01 cannot see the audio desk.'); } break; }
+    case 'lv': { if (S.phase!=='live' || S.shift!=='floors' || S.door) break; const d = LV[S.level].make(S.seed + S.level*7919); if (LV[S.level].apply(a, d, S.p)){
+        if (S.level===2){ S.phase='won'; S.endAt=Date.now(); evt('Master control has the picture. You are on air.'); } else { S.door = true; S.frozen = Date.now(); S.through = {}; evt('Fixed. Somewhere behind you, a lock opens.'); } } break; }
+    case 'through': if (p && S.phase==='live' && S.door){ S.through[pid] = true; hostDoor(); } break;
+    case 'retry': if (S.phase==='lost' && S.shift==='floors'){ S.phase='live'; S.seed = 1 + Math.floor(Math.random()*1e9); S.startAt = Date.now(); S.penalty = 0; S.budget = FLOOR_RETRY[S.level]*60000; hostFloor(S.level); } break;
+    case 'shut': { if (S.phase!=='live' || S.shift==='floors') break; const sc = scenario(S.seed), d = sc.ports[a.port], right = d ? d.loc : 'Spare (nothing patched)';
       if (a.desk!==right){ evt('Change control rejected: that is not what is patched to '+port(a.port)+'.', 30); break; }
       if (!d){ evt(port(a.port)+' was a spare. Nothing happened.'); break; }
       if (d.rogue){ if (!S.rogueShut){ S.rogueShut=true; evt(port(a.port)+' is shut. Something at '+d.loc+' just went dark.'); } break; }
@@ -201,7 +209,7 @@ function hostApply(pid, a){
       evt('You shut '+port(a.port)+'. That was '+d.loc+'. Engineering re-enabled it.', d.critical?90:45); break; }
     case 'reload': if (S.phase==='live') evt('The switch was reloaded. Everything in the room went down while it booted.', 180); break;
     case 'renew': if (S.phase==='live'){ S.renewN++; S.lease = S.rogueShut ? 'good' : 'bad'; } break;
-    case 'ping': if (S.phase==='live' && S.lease==='good'){ S.phase='won'; S.endAt=Date.now(); evt('GFX-01 can see the audio desk. You are on air.'); } break;
+    case 'ping': if (S.phase==='live' && S.shift!=='floors' && S.lease==='good'){ S.phase='won'; S.endAt=Date.now(); evt('GFX-01 can see the audio desk. You are on air.'); } break;
     case 'reset': if (S.phase==='won'||S.phase==='lost'){ S.phase='lobby'; S.events=[]; S.penalty=0; S.fx.donut = true; for (const id in S.players) S.players[id].role = null; } break;
   }
   pushState();
@@ -220,13 +228,19 @@ function onState(s, mine){
     if (S.phase==='won') audio.win(); if (S.phase==='lost') audio.lose();
     myPhase = S.phase;
   }
+  // a new floor under my feet, a retry, or somebody handing me their job half way through
+  const view = S.phase + ':' + viewLevel(), job = myRole();
+  if (S.phase==='live' && job && (!station || view !== myView)){ if (view !== myView){ term.ws = { cmd:'' }; term.sw = { cmd:'', sel:1, confirm:false }; term.docs = { page:0 }; FT.choice = null; FT.size = 1472; FT.mss = 1460; FT.tun = 101; } setFloor(viewLevel()); goStation(station || job); fade(0); }
+  if (S.phase==='lobby' && floorNow) setFloor(0);
+  if (isFloors() && S.door && !doorWas && job && S.phase==='live'){ const dp = doors[station]; if (dp){ sfx.thump(dp.pos, .8); setTimeout(() => sfx.groan(dp.pos), 350); } audio.win(); } doorWas = S.door;
+  myView = view;
   net.voice(Object.keys(S.players)); voice.scope();
   if (S.fx){ if ('fridge' in S.fx) fxState.fridge = !!S.fx.fridge; if ('donut' in S.fx){ fxState.donut = !!S.fx.donut; donut.visible = fxState.donut; } if ((S.fx.vend|0) > fxState.eaten){ fxState.eaten = S.fx.vend|0; vmSign.redraw(); } for (let i=0;i<4;i++) if (('rk'+i) in S.fx) toy.setHolder(i, S.players[S.fx['rk'+i]] ? S.fx['rk'+i] : null, true); }
   syncAvatars(); redrawAll(); hud();
 }
 function wireNet(){
   net.on = (from, m) => {
-    if (m.t==='pose'){ if (net.isHost){ m.id = from; net.toAll(m); } if (m.id!==net.myId) poseIn(m.id, m); return; }
+    if (m.t==='pose'){ if (net.isHost){ m.id = from; seen[from] = Date.now(); net.toAll(m); } if (m.id!==net.myId) poseIn(m.id, m); return; }
     if (m.t==='ball'){ if (net.isHost){ ballMemo = m; net.toAll(m); } toy.recv(m); return; }
     if (m.t==='fx'){ if (net.isHost){ m.id = from; if (FX_KEEP[m.k]) S.fx[m.k] = m.v; net.toAll(m); } if (m.id !== net.myId) doFx(m.k, m.v); return; }
     if (m.t==='ping'){ if (net.isHost) net.toOne(from, { t:'pong', ts:m.ts }); return; }
@@ -234,9 +248,9 @@ function wireNet(){
     if (net.isHost && m.t==='act') hostApply(from, m.a);
     if (!net.isHost && m.t==='state') onState(m.s, false);
   };
-  net.onLeave = id => { if (net.isHost){ if (S.players[id]){ delete S.players[id]; for (let i=0;i<4;i++) if (S.fx['rk'+i] === id){ S.fx['rk'+i] = null; toy.setHolder(i, null); } toy.orphan(id); pushState(); } } else if (id===net.hostId){ $('hudHint').textContent = 'The host left, so this room is closed. Reload to start a new one.'; } };
+  net.onLeave = id => { if (net.isHost){ if (S.players[id]){ delete S.players[id]; for (let i=0;i<4;i++) if (S.fx['rk'+i] === id){ S.fx['rk'+i] = null; toy.setHolder(i, null); } toy.orphan(id); delete S.through[id]; hostDoor(); pushState(); } } else if (id===net.hostId){ $('hudHint').textContent = 'The host left, so this room is closed. Reload to start a new one.'; } };
 }
-setInterval(() => { if (!net || !S) return; if (net.isHost){ if (S.phase==='live' && remaining()<=0){ S.phase='lost'; S.endAt=Date.now(); evt('Dead air. The show went to black.'); } pushState(); } else { redrawTimers(); hud(); } }, 1000);
+setInterval(() => { if (!net || !S) return; if (net.isHost){ if (S.phase==='live' && !S.frozen && remaining()<=0){ S.phase='lost'; S.endAt=Date.now(); evt('Dead air. The show went to black.'); } pushState(); } else { redrawTimers(); hud(); } }, 1000);
 
 /* ------------------------------------------------------------------ three.js scene */
 const renderer = new THREE.WebGLRenderer({ canvas:$('gl'), antialias:true });
@@ -308,7 +322,7 @@ function endScreen(g, p){
   const won = S.phase==='won'; g.fillStyle = won ? '#06170e' : '#190808'; g.fillRect(0,86,p.W,p.H-86);
   g.textAlign='center'; text(g, won?'ON AIR':'DEAD AIR', p.W/2, 230, '800 120px '+SANS, won?'#35d07f':'#ff5d5d');
   text(g, won ? 'Saved the show with '+fmtTime(remaining())+' on the clock.' : 'The clock ran out. The show went to black.', p.W/2, 300, '500 30px '+SANS, '#e8f0f2'); g.textAlign='left';
-  const sc = SC, why = [
+  const sc = SC, fl = isFloors(), why = fl ? LV[S.level].why(lvData(S.level, S.seed)) : [
     'What happened: somebody plugged a home router into the wall jack at '+sc.rogueLoc+'.',
     'It answered DHCP faster than SRV-01, so some machines got 192.168.0.x leases',
     'and a gateway that leads nowhere. Machines that kept their old lease were fine.',
@@ -318,8 +332,9 @@ function endScreen(g, p){
     '',
     'The real-world prevention: DHCP snooping on the access switch, with only the',
     'uplink and the real server port trusted. Then a rogue offer is dropped at the port.' ];
-  lines(g, why, 120, 380, 34, '500 25px '+SANS, '#b9c9cf');
-  p.btn(p.W/2-200, p.H-150, 400, 70, 'Back to the green room', () => act({a:'reset'}), {bg:'#1f3a2c', line:'#35d07f'});
+  if (fl && !won){ text(g, 'You got as far as '+FLOORS[S.level]+'. No spoilers: it is a new network every try.', 120, 420, '600 30px '+SANS, '#ffc857'); p.btn(p.W/2-200, 480, 400, 110, 'Try this floor again', () => act({a:'retry'}), {bg:'#3a321c', line:'#ffc857', hot:'#ffc857', font:'700 32px '+SANS}); }
+  else lines(g, why, fl?90:120, 372, 34, '500 '+(fl?24:25)+'px '+SANS, '#b9c9cf');
+  p.btn(p.W/2-200, p.H-130, 400, 70, 'Back to the break room', () => act({a:'reset'}), {bg:'#1f3a2c', line:'#35d07f'});
   return true;
 }
 
@@ -335,20 +350,204 @@ lobby.draw = (g, p) => {
   all.slice(0,10).forEach(([id,pl],i) => { const x = 560 + (i>4 ? 400 : 0), y = 186 + (i%5)*36; g.fillStyle=pl.color; g.beginPath(); g.arc(x+12, y, 9, 0, 7); g.fill(); text(g, pl.name + (id===net.myId?' (you)':'') + (pl.role ? '  -  '+ROLES[pl.role] : ''), x+32, y+8, '600 23px '+SANS, pl.role ? '#e8f0f2' : '#9fb0b8'); });
   if (all.length > 10) text(g, '+' + (all.length-10) + ' more', 1250, 350, '600 20px '+SANS, '#8aa0a8');
   if (S.phase!=='lobby'){ g.textAlign='center'; text(g, live ? 'ON AIR' : 'ROUND OVER', 700, 470, '800 90px '+SANS, live ? '#ff5d5d' : '#ffc857');
-    text(g, live ? taken + ' playing, ' + fmtTime(remaining()) + ' on the clock. Hang out, the fridge is open.' : (S.phase==='won' ? 'They saved the show.' : 'They went to black.'), 700, 530, '600 30px '+SANS, '#e8f0f2'); g.textAlign='left';
+    text(g, live ? taken + ' playing' + (isFloors() ? ' on ' + FLOORS[S.level] + (S.door ? ', door open' : '') : '') + ', ' + fmtTime(remaining()) + ' on the clock. Hang out, the fridge is open.' : (S.phase==='won' ? 'They saved the show.' : 'They went to black.'), 700, 530, '600 30px '+SANS, '#e8f0f2'); g.textAlign='left';
     all.filter(([,pl]) => pl.role).forEach(([,pl],i) => { g.fillStyle=pl.color; g.beginPath(); g.arc(360+i*300, 596, 9, 0, 7); g.fill(); text(g, pl.name+': '+ROLES[pl.role], 380+i*300, 604, '600 24px '+SANS, '#e8f0f2'); });
+    if (live && !myRole()) Object.keys(ROLES).filter(r => !all.some(([,pl]) => pl.role===r)).forEach((r,i) => { if (!S.solo) p.btn(120+i*400, 660, 380, 90, 'Take over: '+ROLES[r], () => act({a:'role', role:r}), { bg:'#3a321c', line:'#ffc857', hot:'#ffc857', font:'700 26px '+SANS }); });
     if (!live) p.btn(490, 650, 420, 90, 'Next round', () => act({a:'reset'}), { bg:'#1f3a2c', line:'#35d07f', font:'700 32px '+SANS });
-    p.btn(1100, 796, 260, 74, 'radio: ' + (radio.on?'on':'off'), () => radio.toggle(), { font:'600 22px '+SANS }); footer(g,p); return; }
+    p.btn(1100, 754, 260, 72, 'radio: ' + (radio.on?'on':'off'), () => radio.toggle(), { font:'600 22px '+SANS }); footer(g,p); return; }
   text(g, 'PICK YOUR JOB   ' + taken + ' of 3 taken. Three play, everybody else hangs out in here.', 40, 372, '600 22px '+SANS, '#8aa0a8');
   Object.keys(ROLES).forEach((r,i) => { const x = 40+i*446, holder = Object.entries(S.players).find(([,pl]) => pl.role===r), mine = holder && holder[0]===net.myId;
     p.btn(x, 392, 426, 92, ROLES[r] + (holder ? '\n' + (mine?'you (tap to drop)':holder[1].name) : '\nopen'), () => act({a:'role', role:r}), { off: holder && !mine, bg: mine?'#1f3a2c':'#1c2a33', line: mine?'#35d07f':'#35505f', font:'700 28px '+SANS });
     const words = ROLE_BLURB[r].split(' '); let ln='', yy=520; g.font='500 21px '+SANS; g.fillStyle='#8aa0a8'; words.forEach(w => { if (g.measureText(ln+w).width > 410){ g.fillText(ln, x+6, yy); yy+=28; ln=''; } ln += w+' '; }); g.fillText(ln, x+6, yy); });
   const n = Object.values(S.players).filter(x=>x.role).length, ready = n===3 || (S.solo && n>=1);
-  p.btn(40, 660, 760, 120, ready ? 'GO LIVE' : (S.solo ? 'Pick a job to start' : 'Waiting for all three jobs ('+n+'/3)'), () => act({a:'start'}), { off:!ready, bg:'#7a1c1c', line:'#ff5d5d', hot:'#ff5d5d', font:'800 44px '+SANS });
-  p.btn(840, 660, 520, 120, 'Test mode: '+(S.solo?'ON':'off')+'\nstart short-handed, hop desks', () => act({a:'solo'}), { bg:S.solo?'#3a321c':'#1c2a33', line:S.solo?'#ffc857':'#35505f', font:'600 24px '+SANS });
+  p.btn(40, 660, 520, 120, ready ? 'GO LIVE' : (S.solo ? 'Pick a job to start' : 'Waiting for all jobs ('+n+'/3)'), () => act({a:'start'}), { off:!ready, bg:'#7a1c1c', line:'#ff5d5d', hot:'#ff5d5d', font:'800 '+(ready?44:32)+'px '+SANS });
+  p.btn(1000, 660, 360, 120, 'Test mode: '+(S.solo?'ON':'off')+'\nplay short-handed', () => act({a:'solo'}), { bg:S.solo?'#3a321c':'#1c2a33', line:S.solo?'#ffc857':'#35505f', font:'600 24px '+SANS });
+  p.btn(580, 660, 400, 120, S.shift==='floors' ? (S.first ? 'Shift: start on\n'+FLOORS[S.first] : 'Shift: three floors\n3 problems, going down') : 'Shift: the rogue router\n1 problem, the original', () => act({a:'shift'}), { bg:'#1c2a33', line:'#5db7ff', hot:'#5db7ff', font:'600 25px '+SANS });
   text(g, 'Trigger clicks. Left stick walks, right stick turns. A or X mutes. B or Y opens the menu (height).', 40, 830, '500 22px '+SANS, '#8aa0a8'); text(g, 'Grip picks up a racket. Scoop the ball, then swing or pull the trigger.', 40, 862, '500 22px '+SANS, '#8aa0a8');
   p.btn(1100, 800, 260, 84, 'radio: ' + (radio.on?'on':'off'), () => radio.toggle(), { font:'600 22px '+SANS });
 };
+
+/* ------------------------------------------------------------------ three floors
+   The three-floor shift: one problem per floor, one locked door per room. Each entry is a whole puzzle:
+   make() builds the network from the seed (so nobody has to send it), ws/sw/docs draw what each desk sees,
+   apply() is the only thing that changes S.p and it only ever runs on the host. The original rogue-router
+   round is still here as its own shift and does not touch any of this. */
+const FLOORS = ['FLOOR 1', 'SUB-BASEMENT A', 'SUB-BASEMENT B'];
+const FLOOR_ADD = [15, 10, 15], FLOOR_RETRY = [15, 12, 15];     // minutes: added when a door opens / given on a retry
+const shuf = (r, a) => { a = a.slice(); for (let i=a.length-1;i>0;i--){ const j = Math.floor(r()*(i+1)); [a[i],a[j]] = [a[j],a[i]]; } return a; };
+const pick = (r, a) => a[Math.floor(r()*a.length)];
+const jack = n => 'B-' + String(n).padStart(2,'0');
+const winPing = (ip, rows) => { const ok = rows.filter(x => x).length, n = rows.length; return ['', 'Pinging '+ip+' with 32 bytes of data:', ...rows.map(x => x || 'Request timed out.'), '', 'Ping statistics for '+ip+':', '    Packets: Sent = '+n+', Received = '+ok+', Lost = '+(n-ok)+' ('+Math.round((n-ok)/n*100)+'% loss)']; };
+const reply = (ip, t='<1ms', ttl=128, b=32) => 'Reply from '+ip+': bytes='+b+' time'+(t[0]==='<'?t:'='+t)+' TTL='+ttl;
+function portMap(r, named){ const nums = shuf(r, Array.from({length:23}, (_,i) => i+1)), at = {}, byPort = {}; named.forEach((n,i) => { at[n] = nums[i]; byPort[nums[i]] = n; }); at['Uplink to core'] = 24; byPort[24] = 'Uplink to core'; return { at, byPort }; }
+
+const LV = [
+/* ---------------- 1: the right cable in the wrong network */
+{ id:'vlan', ws:'PLAY-02', wsSub:'playout machine', sw:'ST-SW1', dur:'tier 1',
+  open:'PLAY-02 was moved to a new wall jack overnight. It cannot reach the media server.',
+  make(seed){ const r = mulberry(seed); const jacks = shuf(r, Array.from({length:23}, (_,i) => i+1)), ports = {}, wrong = pick(r, [40,50]);
+    const spots = ['Camera ingest','Media server','Replay','Edit bay 1','Edit bay 2','Audio desk','Stage box left','Stage box right','Reception','Newsroom printer','Producer','Scripts PC','Security camera','Door controller'];
+    const vl = { 'Camera ingest':30,'Media server':30,'Replay':30,'Edit bay 1':30,'Edit bay 2':30,'Audio desk':20,'Stage box left':20,'Stage box right':20,'Security camera':99,'Door controller':99 };
+    const nums = shuf(r, Array.from({length:23}, (_,i) => i+1)); spots.forEach((s,i) => { ports[nums[i]] = { loc:s, vlan:vl[s]||40, up:true }; });
+    const target = nums[14], old = nums[15]; ports[target] = { loc: wrong===50 ? 'Visitor lounge (closed)' : 'Old accounting (closed)', vlan:wrong, up:true }; ports[old] = { loc:'PLAY-02 (until last night)', vlan:30, up:false };
+    for (let n=1;n<=23;n++) if (!ports[n]) ports[n] = { loc:'spare', vlan:pick(r,[30,40,50]), up:false };
+    ports[24] = { loc:'Uplink to core', vlan:'trunk', up:true }; const jackOf = {}; for (let n=1;n<=23;n++) jackOf[n] = jacks[n-1];
+    return { ports, target, old, wrong, jackOf, h:110+Math.floor(r()*80), mac:'001b21'+hex2(r)+hex2(r)+hex2(r) }; },
+  init:d => ({ vlan:d.wrong, lease:d.wrong }),
+  wsIntro:['PLAY-02 plays the show off the media server, 10.10.30.15.','It worked yesterday. Last night somebody moved it across','the room and plugged it into a different hole in the wall.','','Pick a command on the right.'],
+  wsCmds:[['ipconfig /all'],['read the sticker\non the wall jack','(look at the wall)'],['ping 10.10.30.15\n(media server)','ping 10.10.30.15',{a:'lv',k:'ping'}],['ipconfig /release\n&& /renew','ipconfig /release && ipconfig /renew',{a:'lv',k:'renew'}]],
+  wsOut(d, P, c){ const net3 = '10.10.'+P.lease+'.', live = P.vlan===P.lease;
+    const cfg = ['', 'Ethernet adapter Ethernet:', '', '   Description . . . . . . . . . . . : Intel(R) I219-LM', '   Physical Address. . . . . . . . . : '+macWin(d.mac), '   DHCP Enabled. . . . . . . . . . . : Yes', '   IPv4 Address. . . . . . . . . . . : '+net3+d.h+'(Preferred)', '   Subnet Mask . . . . . . . . . . . : 255.255.255.0', '   Default Gateway . . . . . . . . . : '+net3+'1', '   DHCP Server . . . . . . . . . . . : 10.10.10.5', '   DNS Servers . . . . . . . . . . . : 10.10.10.5'];
+    if (c==='ipconfig /all') return ['', 'Windows IP Configuration', '', '   Host Name . . . . . . . . . . . . : PLAY-02', ...cfg];
+    if (c.startsWith('ipconfig /rel')) return ['', 'Windows IP Configuration', ...cfg];
+    if (c.startsWith('(look')) return ['', 'You get on your knees with a flashlight.', '', 'The sticker on the jack says        '+jack(d.jackOf[d.target]), '', 'Someone also wrote '+jack(d.jackOf[d.old])+' on the side of the PC in marker.', 'That was probably where it used to live.'];
+    if (c.startsWith('ping')) return !live ? winPing('10.10.30.15', [0,0,0,0]) : P.lease===30 ? winPing('10.10.30.15', Array(4).fill(reply('10.10.30.15'))) : winPing('10.10.30.15', Array(4).fill('Reply from '+net3+'1: Destination net unreachable.'));
+    return []; },
+  swIntro:['ST-SW1 line con 0','','Access switch for the whole studio floor.','Every port belongs to one VLAN.','','Pick a command on the right.'],
+  swCmds:['show vlan brief','show interfaces status'],
+  swActs:[['assign port to a VLAN...','vlan','#ffc857'],['shutdown this port','shut','#ff5d5d']],
+  swOut(d, P, c, sel){ const v = n => n===d.target ? P.vlan : d.ports[n].vlan;
+    if (c==='show vlan brief'){ const L = ['', pad('VLAN',6)+pad('Name',14)+pad('Status',10)+'Ports', '----  ------------  --------  ------------------------------']; [[1,'default'],[20,'AUDIO'],[30,'MEDIA'],[40,'OFFICE'],[50,'GUEST'],[99,'BUILDING']].forEach(x => { const ps = []; for (let n=1;n<=23;n++) if (v(n)===x[0]) ps.push(port(n)); const rows = []; for (let i=0;i<ps.length;i+=3) rows.push(ps.slice(i,i+3).join(', ')); L.push(pad(String(x[0]),6)+pad(x[1],14)+pad('active',10)+(rows[0]||'')); rows.slice(1).forEach(t => L.push(pad('',30)+t)); }); return L; }
+    if (c==='show interfaces status'){ const L = [pad('Port',11)+pad('Name',8)+pad('Status',14)+pad('Vlan',8)+pad('Duplex',8)+'Speed']; for (let n=1;n<=24;n++){ const up = d.ports[n].up; L.push({ t:pad(port(n),11)+pad('',8)+pad(up?'connected':'notconnect',14)+pad(String(v(n)),8)+pad(up?'a-full':'auto',8)+(up?'a-1000':'auto'), c:n===sel?'#ffc857':'#cfe8d6' }); } return L; }
+    return []; },
+  choices(d, k, sel){ return k==='vlan' ? { title:'Put '+port(sel)+' in which VLAN?', sub:'The VLAN list is in the binder. Wrong port or wrong VLAN costs time.', list:[[20,'20  AUDIO'],[30,'30  MEDIA'],[40,'40  OFFICE'],[50,'50  GUEST'],[99,'99  BUILDING']] } : null; },
+  docs(d){ const cols = []; const byJack = Object.entries(d.jackOf).sort((a,b) => a[1]-b[1]); byJack.forEach(([n,j]) => cols.push(pad(jack(j),8)+pad(port(+n),11)+d.ports[n].loc)); cols.push(pad('-',8)+pad(port(24),11)+'Uplink. Do not touch.');
+    return [
+    { title:'1  The networks on this floor', mono:true, body:['Every network here is its own VLAN. The third number of an address IS the VLAN.','','VLAN   NAME       ADDRESSES          WHO BELONGS THERE','20     AUDIO      10.10.20.x         audio desk, stage boxes','30     MEDIA      10.10.30.x         playout, replay, ingest, edit bays, media server','40     OFFICE     10.10.40.x         desks, printers, scripts','50     GUEST      10.10.50.x         visitors. can reach the internet and nothing else','99     BUILDING   10.10.99.x         doors, cameras','','Media server          10.10.30.15','DHCP server           10.10.10.5     serves every VLAN, always the right answer here','','OFFICE and GUEST are blocked from MEDIA on purpose.','','PLAY-01 and PLAY-02 are playout machines.'] },
+    { title:'2  "It worked before we moved it"', body:['When a PC moves to another wall jack, the PC did not change. The jack did.','','Each jack is wired to one switch port, and each switch port is in one VLAN.','Plug into a port that belongs to somebody else and you get somebody else\'s network:','a perfectly healthy looking address that is simply in the wrong place.','','1.  Get the address off the machine. Its third number tells you which VLAN it landed in.','2.  Compare with where that machine BELONGS (page 1).','3.  Get the jack number off the wall, not off the PC. Look it up on page 3 for the switch port.','4.  Have the switch put that port in the right VLAN.','5.  The machine still holds its old address. Release and renew.','6.  Prove it with a ping.'] },
+    { title:'3  Patch map: wall jack > switch port > last known use', mono:true, cols, colHead:pad('Jack',8)+pad('Port',11)+'Last known use' } ]; },
+  apply(a, d, P){
+    if (a.k==='renew'){ P.lease = P.vlan; return; }
+    if (a.k==='ping') return P.vlan===30 && P.lease===30;
+    if (a.k==='vlan'){ if (a.port===24){ evt('That is the uplink. The whole floor dropped. Engineering put it back.', 120); return; }
+      if (a.port!==d.target){ if (d.ports[a.port].up) evt(port(a.port)+' is '+d.ports[a.port].loc+'. You just moved it off its network. Engineering put it back.', 60); else evt(port(a.port)+' has nothing plugged into it. Nothing changed for PLAY-02.', 20); return; }
+      P.vlan = a.v; if (a.v===30) evt(port(a.port)+' is now in VLAN 30.'); else evt(port(a.port)+' is now in VLAN '+a.v+'. PLAY-02 is still not where it belongs.', 30); return; }
+    if (a.k==='shut'){ evt(a.port===24 ? 'You shut the uplink. The whole floor dropped.' : 'Shutting '+port(a.port)+' did not help anybody. Engineering re-enabled it.', a.port===24?120:45); } },
+  why:d => ['What happened: PLAY-02 moved to jack '+jack(d.jackOf[d.target])+', which was still set up for the '+(d.wrong===50?'visitor lounge':'old accounting office')+'.','That port was in VLAN '+d.wrong+', so DHCP handed out a perfectly valid '+(d.wrong===50?'GUEST':'OFFICE')+' address,','and that network is not allowed to talk to MEDIA.','','The fix you did: address shows the wrong VLAN > jack gives the port > move the port to VLAN 30 > renew.','','In real life: check the port before the PC when something "broke when we moved it".'] },
+
+/* ---------------- 2: the storm */
+{ id:'loop', ws:'EDIT-04', wsSub:'edit machine', sw:'BS-SW2', dur:'tier 2',
+  open:'Everything down here is crawling, and the intercom to the stage is dead.',
+  make(seed){ const r = mulberry(seed), nm = ['EDIT-04','Edit bay desk switch','Intercom base','Wi-Fi AP hallway','Wi-Fi AP stairwell','Tape library','Generator monitor','Boiler controls','Freight elevator','Security camera','Old mainframe','UPS room','Archive PC'];
+    const m = portMap(r, nm), free = []; for (let n=1;n<=23;n++) if (!m.byPort[n]) free.push(n); const dup = pick(r, free);
+    const mk = o => o+hex2(r)+hex2(r)+hex2(r), hosts = [mk('001b21'), mk('001b21'), mk('000c29')], phone = 'a6'+hex2(r)+hex2(r)+hex2(r)+hex2(r)+hex2(r);
+    const flaps = []; hosts.forEach(h => flaps.push([h, m.at['Edit bay desk switch'], dup])); flaps.push([phone, m.at['Wi-Fi AP hallway'], m.at['Wi-Fi AP stairwell']]);
+    return { ...m, dup, desk:m.at['Edit bay desk switch'], ic:m.at['Intercom base'], me:m.at['EDIT-04'], hosts, phone, flaps:shuf(r, flaps).map(f => r()<.5 ? f : [f[0],f[2],f[1]]), sec:10+Math.floor(r()*30) }; },
+  init:() => ({ loop:true, ic:false }),
+  wsIntro:['EDIT-04 is slow. So is everything else on this floor.','The stage intercom, 10.10.20.40, is completely dead.','Fix both. There may be more than one thing wrong.','','Pick a command on the right.'],
+  wsCmds:[['ping 10.10.20.1\n(gateway)','ping 10.10.20.1'],['ping 10.10.20.40\n(intercom)','ping 10.10.20.40',{a:'lv',k:'ping'}],['packet capture,\n5 seconds','tshark -i Ethernet -a duration:5'],['ipconfig']],
+  wsOut(d, P, c){
+    if (c==='ping 10.10.20.1') return P.loop ? winPing('10.10.20.1', [reply('10.10.20.1','1874ms',255),0,reply('10.10.20.1','2391ms',255),0]) : winPing('10.10.20.1', Array(4).fill(reply('10.10.20.1','<1ms',255)));
+    if (c==='ping 10.10.20.40') return P.loop ? winPing('10.10.20.40', [0,0,0,0]) : P.ic ? winPing('10.10.20.40', Array(4).fill(reply('10.10.20.40','<1ms',64))) : winPing('10.10.20.40', Array(4).fill('Reply from 10.10.20.114: Destination host unreachable.'));
+    if (c==='ipconfig') return ['', 'Ethernet adapter Ethernet:', '', '   IPv4 Address. . . . . . . . . . . : 10.10.20.114', '   Subnet Mask . . . . . . . . . . . : 255.255.255.0', '   Default Gateway . . . . . . . . . : 10.10.20.1'];
+    if (c.startsWith('tshark')){ const m = macWin(d.hosts[0]).toLowerCase().replace(/-/g,':'); if (!P.loop) return ['', 'Capturing on Ethernet', '', '63 packets captured. 7 were broadcast.', '', 'Quiet. This is what normal looks like.'];
+      return ['', 'Capturing on Ethernet', '', ...[0,1,2,3,4,5].map(i => '  0.00000'+(i+1)+'  '+m+'  ->  Broadcast   ARP'), '      Who has 10.10.20.1? Tell 10.10.20.57', '      (the same packet, over and over)', '', '412,880 packets captured. 412,803 were broadcast.', '', 'Source of the repeated packet:', { t:'   '+m, c:'#ffc857' }]; }
+    return []; },
+  swIntro:['BS-SW2 line con 0','','Access switch for the basement, VLAN 20.','Every light on the front is solid. They should blink.','','Pick a command on the right.'],
+  swCmds:['show logging','show interfaces status','show interfaces status err-disabled'],
+  swActs:[['shutdown this port','shut','#ffc857'],['bounce this port\n(shutdown, no shutdown)','bounce','#5db7ff'],['reload switch','reload','#ff5d5d']],
+  swOut(d, P, c, sel){ const s = d.sec;
+    if (c==='show logging'){ const L = ['Log Buffer (4096 bytes):', '03:01:'+s+': %SPANTREE-2-BLOCK_BPDUGUARD: Received BPDU on port', '    '+port(d.ic)+' with BPDU Guard enabled. Disabling port.', '03:01:'+s+': %PM-4-ERR_DISABLE: bpduguard error detected on', '    '+port(d.ic)+', putting '+port(d.ic)+' in err-disable state', '03:02:'+(s+9)+': %LINK-3-UPDOWN: Interface '+port(d.dup)+', changed state to up'];
+      if (P.loop) d.flaps.forEach((f,i) => L.push('03:07:'+(s+i*3)+': %SW_MATM-4-MACFLAP_NOTIF: Host '+macCisco(f[0]), '    in vlan 20 is flapping between port '+port(f[1])+' and port '+port(f[2])));
+      else L.push('03:09:'+s+': %LINK-5-CHANGED: Interface '+port(d.dup)+', changed state to', '    administratively down', '', '(no new messages)'); if (P.ic) L.push('03:10:'+s+': %LINK-3-UPDOWN: Interface '+port(d.ic)+', changed state to up'); return L; }
+    if (c==='show interfaces status'){ const L = [pad('Port',11)+pad('Name',8)+pad('Status',14)+pad('Vlan',8)+pad('Duplex',8)+'Speed']; for (let n=1;n<=24;n++){ const st = n===d.dup ? (P.loop?'connected':'disabled') : n===d.ic ? (P.ic?'connected':'err-disabled') : d.byPort[n] ? 'connected' : 'notconnect', up = st==='connected'; L.push({ t:pad(port(n),11)+pad('',8)+pad(st,14)+pad(n===24?'trunk':'20',8)+pad(up?'a-full':'auto',8)+(up?'a-1000':'auto'), c:n===sel?'#ffc857':'#cfe8d6' }); } return L; }
+    if (c.endsWith('err-disabled')) return P.ic ? ['', '(no ports are err-disabled)'] : ['', pad('Port',11)+pad('Name',8)+pad('Status',15)+'Reason', pad(port(d.ic),11)+pad('',8)+pad('err-disabled',15)+'bpduguard'];
+    return []; },
+  choices:() => null,
+  docs(d){ const cols = []; for (let n=1;n<=24;n++) cols.push(pad(port(n),11)+(d.byPort[n] || 'nothing. should be empty.')); return [
+    { title:'1  The basement network', mono:true, body:['BASEMENT              VLAN 20         10.10.20.0 /24','','Gateway               10.10.20.1','Stage intercom        10.10.20.40','PCs                   10.10.20.100 to 10.10.20.199','','A healthy ping down here takes less than 1 ms and loses nothing.','A healthy 5 second capture is under a hundred packets.','','The edit bay has a small desk switch so four people can share one jack.','It is a cheap one. It does not speak spanning tree and quietly eats the','messages our switch uses to spot a loop.'] },
+    { title:'2  What kind of slow is it?', body:['One machine slow, everybody else fine.  >  That machine, or its cable.','','Everybody can reach things nearby but not far away.  >  The uplink. Call engineering.','','EVERYBODY slow, pings in the thousands of milliseconds, and a capture full of the same','   broadcast packet repeating.  >  A network loop. Runbook R-12, next page.','','One thing completely dead while the rest works.  >  Look at its switch port. A port that says','   err-disabled was switched off BY THE SWITCH, on purpose. Runbook R-14, page 4.','','If two of these are true at once, two things are wrong. Fix the loop first.','You cannot trust any other test while it is running.'] },
+    { title:'3  Runbook R-12: network loop', body:['Somebody plugged both ends of the same path into the wall. Broadcasts go round forever.','','1.  Get the source MAC of the repeating packet from a machine that is suffering.','2.  On the switch, read the log. In a loop, the same MAC shows up on two ports at once: "flapping".','     Find the pair of ports that YOUR MAC is flapping between.','','     Careful: one phone hopping between the two Wi-Fi ports is just somebody walking around.','     That is normal. Leave the Wi-Fi alone.','','3.  Check both ports on the patch map, page 5. One is supposed to be there. One is not.','4.  Shut the one that is NOT on the map. The documented one is feeding real people.','5.  Ping the gateway. Under 1 ms means the storm is over.'] },
+    { title:'4  Runbook R-14: err-disabled ports', body:['When our switch hears another switch on a port that is meant for one device, it assumes','somebody is building a loop and kills that port. That is "bpduguard". It is doing its job.','','The port STAYS dead after the cable is gone. Nothing resets it by itself.','','1.  Ask the switch which ports are err-disabled and why.','2.  Check on the patch map what is meant to be there.','3.  If the thing plugged in now is the right thing, bounce the port: shutdown, then no shutdown.','4.  Test it from a machine.','','Do not bounce ports at random. Every bounce knocks whoever is on it off for half a minute.','Never bounce a port you just shut to stop a loop. You will bring the loop back.'] },
+    { title:'5  Patch map: what is supposed to be on each port', mono:true, cols, colHead:pad('Port',11)+'What belongs there' } ]; },
+  apply(a, d, P){ const n = a.port;
+    if (a.k==='ping') return !P.loop && P.ic;
+    if (a.k==='reload'){ P.loop = true; P.ic = true; evt('You reloaded the switch. Every port came back up, and so did the loop.', 150); return; }
+    if (a.k==='shut'){ if (n===d.dup){ if (P.loop){ P.loop = false; evt(port(n)+' is shut. Every light on the switch starts blinking again.'); } return; }
+      if (n===24) evt('You shut the uplink. The basement is an island. Engineering brought it back.', 120); else if (n===d.desk) evt('That is the edit bay\'s real feed. They are yelling. Engineering turned it back on, loop and all.', 60); else if (n===d.ic) evt(port(n)+' was already dead. It is still dead.', 15); else if (!d.byPort[n]) evt(port(n)+' was empty. Nothing happened.', 15); else evt('You shut '+port(n)+'. That was the '+d.byPort[n]+'. Engineering re-enabled it.', 60); return; }
+    if (a.k==='bounce'){ if (n===d.ic){ if (!P.ic){ P.ic = true; evt(port(n)+' came back up. Something on the stage crackles.'); } return; }
+      if (n===d.dup && !P.loop){ P.loop = true; evt('You turned '+port(n)+' back on. The storm is back.', 60); return; }
+      if (n===24) evt('You bounced the uplink. The whole basement blinked.', 90); else if (!d.byPort[n] && n!==d.dup) evt(port(n)+' was empty. Nothing happened.', 15); else evt(port(n)+' dropped and came back exactly the same.', 30); } },
+  why:d => ['What happened: somebody unplugged the intercom and ran a cable from the edit bay desk switch into its jack.','The switch heard another switch there and killed '+port(d.ic)+'. That was BPDU guard doing its job.','So they moved the cable to '+port(d.dup)+', which had no guard, and plugged the intercom back into a dead port.','Now the desk switch was connected twice, and every broadcast went round forever.','','The fix you did: repeating MAC > same MAC flapping on two ports > shut the undocumented one > bounce the','port the switch had disabled.','','In real life: BPDU guard on EVERY access port, plus storm control, for the cheap switches that hide loops.'] },
+
+/* ---------------- 3: small things get through */
+{ id:'mtu', ws:'TX-01', wsSub:'transmission machine', sw:'CORE-R1', dur:'tier 3',
+  open:'TX-01 has to send the show to master control. Pings work. The show does not.',
+  make(seed){ const r = mulberry(seed), mtu = 1380 + 4*Math.floor(r()*19), subs = shuf(r, [3,7,11,18,22,29]).slice(0,4), names = shuf(r, ['Master control','Tape archive','Newsroom','Transmitter hut']);
+    const tun = names.map((n,i) => ({ n:101+i, name:n, sub:subs[i] })), t = tun.find(x => x.name==='Master control'), gps = 11+Math.floor(r()*40), decoys = shuf(r, [66, gps+100, 5, gps===38?39:38]);
+    return { mtu, max:mtu-28, mss:mtu-40, tun, t, gps, ntp:shuf(r, [gps, 66, decoys.find(x => x>100), 5]), ms:14+Math.floor(r()*9) }; },
+  init:() => ({ mss:0, ntp:false, time:false }),
+  wsIntro:['TX-01 sends the finished show to master control, 10.20.0.10.','It connects. Then it hangs. Pings are perfect.','Nothing is down. That is the problem.','','Pick a command on the right.'],
+  wsCmds:[['send test feed','curl -T testfeed.ts https://10.20.0.10/feed',{a:'lv',k:'feed'}],['tracert 10.20.0.10'],['ping, do not split,\nsize below','PINGF'],['w32tm /query /status'],['w32tm /resync','w32tm /resync',{a:'lv',k:'resync'}]],
+  size:true,
+  wsOut(d, P, c){ const ok = P.mss===d.mss, ip = '10.20.0.10';
+    if (c.startsWith('curl')){ const L = ['', '*   Trying 10.20.0.10:443...', '* Connected to 10.20.0.10 port 443', '* TLS handshake, Client hello (1):']; if (!ok) return [...L, '', '  (nothing)', '', '  (nothing for thirty seconds)', '', 'curl: (28) Operation timed out after 30001 milliseconds', '      with 0 bytes received'];
+      return P.time ? [...L, '* TLS handshake, Server hello (2):', '* TLS handshake, Certificate (11):', '* SSL certificate verify ok.', '> PUT /feed HTTP/1.1', '< HTTP/1.1 200 OK', '', 'Master control has the picture.'] : [...L, '* TLS handshake, Server hello (2):', '* TLS handshake, Certificate (11):', '', 'curl: (60) SSL certificate problem:', '      certificate is not yet valid', '', 'New error. That is progress.']; }
+    if (c.startsWith('tracert')) return ['', 'Tracing route to 10.20.0.10 over a maximum of 30 hops:', '', '  1    <1 ms    <1 ms    <1 ms  10.10.10.1', '  2    '+d.ms+' ms    '+(d.ms+1)+' ms    '+d.ms+' ms  172.16.'+d.t.sub+'.2', '  3    '+(d.ms+1)+' ms    '+(d.ms+1)+' ms    '+(d.ms+2)+' ms  10.20.0.10', '', 'Trace complete.'];
+    if (c.startsWith('ping -f')){ const n = +c.match(/-l (\d+)/)[1]; const row = n>1472 ? 'Packet needs to be fragmented but DF set.' : n>d.max ? 'Request timed out.' : reply(ip, d.ms+'ms', 126, n); return ['', 'Pinging 10.20.0.10 with '+n+' bytes of data:', row, row, row, row, '', { t: n>1472 ? 'Too big to even leave this machine.' : n>d.max ? 'Gone. No error. It just never came back.' : 'Got through.', c: n>d.max ? '#ff7a7a' : '#7dffb0' }]; }
+    if (c.startsWith('w32tm /q')) return P.time ? ['', 'Leap Indicator: 0(no warning)', 'Stratum: 3 (secondary reference - syncd by (S)NTP)', 'Last Successful Sync Time: just now', 'Source: 10.10.10.1'] : ['', 'Leap Indicator: 3(not synchronized)', 'Stratum: 0 (unspecified)', 'Last Successful Sync Time: unspecified', 'Source: Local CMOS Clock', '', 'This machine thinks it is', { t:'   3:07 AM, Tuesday, January 1, 2019', c:'#ffc857' }];
+    if (c.startsWith('w32tm /r')) return P.time ? ['', 'Sending resync command to local computer', 'The command completed successfully.'] : ['', 'Sending resync command to local computer', 'The computer did not resync because no time data', 'was available.'];
+    return []; },
+  swIntro:['CORE-R1 line con 0','','The core router. Every other building hangs off this','one, each through its own tunnel.','It has been awake for a very long time.','','Pick a command on the right.'],
+  swCmds:['show ip interface brief','show run | section Tunnel','show ntp associations'],
+  tunnels:true,
+  swActs:[['set MSS on this tunnel','mss','#ffc857'],['change the time server...','ntp','#5db7ff'],['reload router','reload','#ff5d5d']],
+  swOut(d, P, c, sel){
+    if (c==='show ip interface brief') return ['', pad('Interface',18)+pad('IP-Address',16)+pad('Status',9)+'Protocol', pad('Vlan10',18)+pad('10.10.10.1',16)+pad('up',9)+'up', ...d.tun.map(t => ({ t:pad('Tunnel'+t.n,18)+pad('172.16.'+t.sub+'.1',16)+pad('up',9)+'up', c:t.n===sel?'#ffc857':'#cfe8d6' })), '', 'Everything is up. Everything is fine.'];
+    if (c.startsWith('show run')){ const L = ['']; d.tun.forEach(t => { L.push({ t:'interface Tunnel'+t.n, c:t.n===sel?'#ffc857':'#cfe8d6' }, ' ip address 172.16.'+t.sub+'.1 255.255.255.252'); if (t===d.t && P.mss) L.push(' ip tcp adjust-mss '+P.mss); L.push('!'); }); if (!P.mss) L.push('', 'No tunnel has an MSS set.'); return L; }
+    if (c.startsWith('show ntp')) return P.ntp ? ['', '  address         ref clock    st  when  poll  reach', '*~10.10.10.'+pad(String(d.gps),6)+'.GPS.         1     4    64    377', '', ' * sys.peer, ~ configured', '', 'Clock is synchronized.'] : ['', '  address         ref clock    st  when  poll  reach', ' ~10.10.10.66    .INIT.       16     -  1024      0', '', ' * sys.peer, ~ configured', '', 'Clock is unsynchronized. It is 03:07:00.', 'It has been 03:07:00 for a while.'];
+    return []; },
+  choices(d, k){ return k==='ntp' ? { title:'Which clock should CORE-R1 listen to?', sub:'The right address is somewhere in the binder.', list:d.ntp.map(x => [x, '10.10.10.'+x]) } : null; },
+  docs(d){ const link = shuf(mulberry(d.mtu*7+d.gps), d.tun); return [
+    { title:'1  How the buildings connect', mono:true, body:['CORE-R1 reaches every other building through a tunnel. Each has two ends:','ours is .1, theirs is .2.','','LINK ADDRESSES       TUNNEL        GOES TO',...link.map(t => pad('172.16.'+t.sub+'.0 /30',21)+pad('Tunnel'+t.n,14)+t.name),'','Master control server      10.20.0.10','Core router                10.10.10.1','DHCP and DNS server        10.10.10.5','','Which tunnel is a machine using? Trace the route. The second hop tells you.'] },
+    { title:'2  "Ping works but nothing else does"', body:['A normal ping is tiny. A video feed is packets filled to the brim.','','If small things get through and big things vanish, some link in the middle only takes','smaller packets than everybody assumes, and is not telling anyone it is throwing the rest away.','That is an MTU black hole. Runbook R-21, next page.','','How it looks: it connects, says hello, and hangs forever. No error, just silence.','','Fixing it may uncover a second problem that was hiding behind the first.','If the error message CHANGES, you fixed something. Read the new one.','','Certificate complaints about dates are almost never about the certificate.','Ask the machine what day it thinks it is. Page 4.'] },
+    { title:'3  Runbook R-21: MTU black hole', body:['1.  Trace the route and find which tunnel you are in (page 1).','','2.  From the machine, ping with "do not split" set and change the size until you find the','     LARGEST size that still gets a reply. Jump by hundreds, then tens, then ones.','','3.  Do the sums.','         largest ping that works   +  28   =   the real MTU of the path','         real MTU                          -  40   =   the MSS to set','     (28 is the ping\'s own headers, 20 + 8. 40 is a TCP packet\'s, 20 + 20.)','','4.  On the core router, set that MSS on THAT tunnel. Every new connection then agrees to','     send packets that fit. Use the number you worked out, not a guess.','','5.  Send the test feed again.'] },
+    { title:'4  Where time comes from', body:['Master control only trusts a secure connection if the dates line up. A machine with the','wrong date sees a good certificate as "expired" or "not yet valid".','','Every PC gets its time from the core router, 10.10.10.1.','The core router gets its time from the GPS clock on the roof.','','        GPS clock (new, on the roof)                10.10.10.'+d.gps,'        GPS clock (old, hit by lightning)          10.10.10.66      do not use','','So when a PC has the wrong time and cannot sync, look at the router first.','Point it at a clock that is alive, then tell the PC to sync again.','','Every clock in this building stopped at the same minute. Nobody likes to talk about it.'] } ]; },
+  apply(a, d, P){
+    if (a.k==='feed') return P.mss===d.mss && P.time;
+    if (a.k==='resync'){ if (P.ntp && !P.time){ P.time = true; evt('TX-01 knows what day it is.'); } return; }
+    if (a.k==='mss'){ const t = d.tun.find(x => x.n===a.port); if (t!==d.t){ evt('Tunnel'+a.port+' goes to the '+t.name.toLowerCase()+'. They noticed. Engineering undid it.', 60); return; }
+      if (a.v===d.mss){ P.mss = a.v; evt('MSS '+a.v+' set on Tunnel'+a.port+'. Something starts moving down the line.'); return; }
+      evt(a.v>d.mss ? 'MSS '+a.v+' is still too big for the path. Packets are still vanishing.' : 'MSS '+a.v+' would fit, but it is not the measured number. Change control sent it back.', 30); return; }
+    if (a.k==='ntp'){ if (a.v===d.gps){ if (!P.ntp){ P.ntp = true; evt('CORE-R1 locks on to the roof clock. It is no longer 3:07.'); } } else evt('10.10.10.'+a.v+' does not answer time requests. It is still 3:07.', 45); return; }
+    if (a.k==='reload') evt('You reloaded the core router. Every building went dark for a while.', 180); },
+  why:d => ['What happened: two things. The provider behind Tunnel'+d.t.n+' only carries '+d.mtu+' byte packets and silently drops','anything bigger, so pings and hellos fit and the video did not. That is a path MTU black hole.','Behind it, the core router was asking a dead clock for the time, so TX-01 thought it was January 2019','and refused a perfectly good certificate.','','The fix you did: largest ping '+d.max+' + 28 = MTU '+d.mtu+', minus 40 = MSS '+d.mss+' on the right tunnel. Then the clock.','','In real life: never block the "packet too big" ICMP message, and alarm on clocks that stop syncing.'] } ];
+
+// what floor am I looking at? a player who has gone through an open door is already on the next one
+const isFloors = () => !!S && S.shift==='floors';
+const iAmThrough = () => !!(S && S.door && net && S.through && (S.through[net.myId] || (S.solo && Object.keys(S.through).length)));
+const viewLevel = () => !isFloors() || S.phase==='lobby' ? 0 : Math.min(2, S.level + (iAmThrough() ? 1 : 0));
+let LD = null, LDkey = '';
+function lvData(level, seed){ const k = level+':'+seed; if (k!==LDkey){ LD = LV[level].make(seed + level*7919); LDkey = k; } return LD; }
+function hostFloor(level){ S.level = level; S.p = LV[level].init(LV[level].make(S.seed + level*7919)); S.door = false; S.through = {}; S.frozen = 0; evt(LV[level].open); }
+function hostDoor(){ if (!S.door || S.phase!=='live') return; const need = Object.entries(S.players).filter(([,p]) => p.role).map(([id]) => id), got = need.filter(id => S.through[id]); if (!need.length || !(S.solo ? got.length : got.length===need.length)) return;
+  S.startAt += Date.now() - S.frozen; S.budget += FLOOR_ADD[S.level+1]*60000; hostFloor(S.level+1); }
+
+/* ---- drawing a floor on the three screens */
+const FT = { size:1472, tun:101, mss:1460, choice:null };
+function floorWait(g, p){ if (!S.door) return false; const L = LV[S.level], d = lvData(S.level, S.seed), gone = iAmThrough();
+  g.fillStyle = gone ? '#0a0608' : '#06170e'; g.fillRect(0,86,p.W,p.H-150); g.textAlign = 'center';
+  if (gone){ const left = Object.entries(S.players).filter(([id,x]) => x.role && !S.through[id]).map(([,x]) => x.name); text(g, FLOORS[S.level+1], p.W/2, 330, '800 90px '+SANS, '#ff7a5d'); text(g, 'The door closed behind you.', p.W/2, 410, '500 32px '+SANS, '#e8f0f2'); text(g, 'Waiting for '+(left.join(' and ')||'the others')+' to come down.', p.W/2, 460, '600 32px '+SANS, '#ffc857'); g.textAlign = 'left'; footer(g,p); return true; }
+  text(g, 'FIXED', p.W/2, 200, '800 96px '+SANS, '#35d07f'); text(g, 'A door just unlocked behind you. The clock is stopped until all of you go through.', p.W/2, 256, '600 29px '+SANS, '#ffc857'); g.textAlign = 'left';
+  lines(g, L.why(d), 90, 340, 36, '500 24px '+SANS, '#b9c9cf'); footer(g,p); return true; }
+function stepper(g, p, x, y, w, label, val, steps, set){ text(g, label, x+4, y-12, '600 20px '+SANS, '#8aa0a8'); const n = steps.length, bw = 92; g.textAlign = 'center'; text(g, val, x+w/2, y+58, '700 40px '+MONO, '#ffc857'); g.textAlign = 'left';
+  p.btn(x, y, bw, 84, '-'+steps[0], () => set(-steps[0]), {font:'800 '+(steps[0]>9?28:40)+'px '+SANS}); p.btn(x+w-bw, y, bw, 84, '+'+steps[0], () => set(steps[0]), {font:'800 '+(steps[0]>9?28:40)+'px '+SANS});
+  const rest = steps.slice(1), c = rest.length*2, sw = (w-8*(c-1))/c; rest.forEach((s,i) => { p.btn(x+i*(sw+8), y+94, sw, 56, '-'+s, () => set(-s), {font:'600 22px '+SANS}); p.btn(x+w-(i+1)*sw-i*8, y+94, sw, 56, '+'+s, () => set(s), {font:'600 22px '+SANS}); }); }
+function drawFloorWs(g, p){ const L = LV[S.level]; header(g, p, L.ws, L.wsSub+'   |   '+FLOORS[viewLevel()]); if (endScreen(g,p) || floorWait(g,p)) return; const d = lvData(S.level, S.seed), t = term.ws;
+  g.fillStyle = '#05080a'; g.fillRect(24,104,930,716); lines(g, t.cmd ? ['C:\\Users\\op> '+t.cmd, ...L.wsOut(d, S.p, t.cmd)] : L.wsIntro, 44, 142, 29, '500 22px '+MONO, '#cfe8d6');
+  const list = L.wsCmds.concat([['cls','']]), h = L.size ? 78 : 96, gap = L.size ? 88 : 112;
+  list.forEach((b,i) => p.btn(980, 110+i*gap, 396, h, b[0], () => { const c = b[1]===undefined ? b[0] : b[1]; t.cmd = c==='PINGF' ? 'ping -f -l '+FT.size+' 10.20.0.10' : c; if (b[2]) act(b[2]); redrawAll(); }, {font:'600 24px '+MONO}));
+  if (L.size) stepper(g, p, 980, 668, 396, 'PING SIZE', String(FT.size), [1,100,10], v => { FT.size = Math.max(100, Math.min(1500, FT.size+v)); redrawAll(); });
+  footer(g,p); }
+function drawFloorSw(g, p){ const L = LV[S.level]; header(g, p, L.sw, 'server room   |   '+FLOORS[viewLevel()]); if (endScreen(g,p) || floorWait(g,p)) return; const d = lvData(S.level, S.seed), t = term.sw, sel = L.tunnels ? FT.tun : t.sel, name = L.tunnels ? 'Tunnel'+sel : port(sel);
+  g.fillStyle = '#05080a'; g.fillRect(24,104,930,716); const out = t.cmd ? [L.sw+'# '+t.cmd, ...L.swOut(d, S.p, t.cmd, sel)] : L.swIntro, big = out.length>25; lines(g, out, 44, 136, big?26:28, '500 '+(big?20:21)+'px '+MONO, '#cfe8d6');
+  if (FT.choice){ const c = L.choices(d, FT.choice, sel); if (c){ g.fillStyle = 'rgba(5,8,10,.96)'; g.fillRect(24,104,1352,716); text(g, 'CHANGE CONTROL', 70, 172, '700 30px '+SANS, '#ffc857'); text(g, c.title, 70, 220, '600 30px '+SANS, '#e8f0f2'); text(g, c.sub, 70, 258, '500 23px '+SANS, '#8aa0a8');
+      const k = FT.choice; c.list.forEach((o,i) => p.btn(70, 290+i*98, 800, 84, o[1], () => { FT.choice = null; act({ a:'lv', k, port:sel, v:o[0] }); redrawAll(); }, {font:'600 30px '+MONO})); p.btn(920, 290, 400, 84, 'Cancel', () => { FT.choice = null; redrawAll(); }); footer(g,p); return; } }
+  L.swCmds.forEach((c,i) => p.btn(980, 104+i*70, 396, 62, c.replace(' status err',' \nstatus err').replace(' \n',' '), () => { t.cmd = c; redrawAll(); }, {font:'600 '+(c.length>28?18:22)+'px '+MONO}));
+  if (L.tunnels){ stepper(g, p, 980, 342, 396, 'TUNNEL', 'Tun'+FT.tun, [1], v => { FT.tun = 101 + (FT.tun-101+v+4)%4; redrawAll(); }); stepper(g, p, 980, 460, 396, 'MSS', String(FT.mss), [1,100,10], v => { FT.mss = Math.max(500, Math.min(1500, FT.mss+v)); redrawAll(); }); }
+  else stepper(g, p, 980, 360, 396, 'SELECTED PORT', port(t.sel), [1,5], v => { t.sel = ((t.sel-1+v+48)%24)+1; redrawAll(); });
+  const y0 = L.tunnels ? 622 : 536; L.swActs.forEach((a,i) => p.btn(980, y0+i*(L.tunnels?68:94), 396, L.tunnels?60:84, a[0], () => { if (L.choices(d, a[1], sel)) FT.choice = a[1]; else act({ a:'lv', k:a[1], port:sel, v:FT.mss }); redrawAll(); }, { bg:'#1d2229', line:a[2], hot:a[2], font:'700 23px '+MONO }));
+  footer(g,p); }
 
 /* ---- terminals */
 const term = { ws:{cmd:''}, sw:{cmd:'', sel:1, confirm:false}, docs:{page:0} };
@@ -372,7 +571,7 @@ function wsOutput(){
   return L;
 }
 const pWs = new Panel(gWs, 1400, 900, 2.8, 0, 1.72, -2.2);
-pWs.draw = (g, p) => { header(g, p, 'GFX-01', 'workstation'); if (!S) return; if (endScreen(g,p)) return;
+pWs.draw = (g, p) => { if (isFloors() && S.phase!=='lobby') return drawFloorWs(g, p); header(g, p, 'GFX-01', 'workstation'); if (!S) return; if (endScreen(g,p)) return;
   g.fillStyle='#05080a'; g.fillRect(24,104,930,716); lines(g, wsOutput(), 44, 142, 29, '500 22px '+MONO, '#cfe8d6');
   const run = (cmd, a) => () => { term.ws.cmd = cmd; if (a) act(a); redrawAll(); };
   const B = [['ipconfig /all'],['arp -a'],['ping 10.10.10.20\n(audio desk)', 'ping 10.10.10.20', {a:'ping'}],['ipconfig /release\n&& /renew', 'ipconfig /release && ipconfig /renew', {a:'renew'}],['cls','']];
@@ -394,7 +593,7 @@ function swOutput(){
   return L;
 }
 const pSw = new Panel(gSw, 1400, 900, 2.8, 0, 1.72, -2.2);
-pSw.draw = (g, p) => { header(g, p, 'CR-SW1', 'server room'); if (!S) return; if (endScreen(g,p)) return;
+pSw.draw = (g, p) => { if (isFloors() && S.phase!=='lobby') return drawFloorSw(g, p); header(g, p, 'CR-SW1', 'server room'); if (!S) return; if (endScreen(g,p)) return;
   const t = term.sw; g.fillStyle='#05080a'; g.fillRect(24,104,930,716);
   const out = swOutput(); lines(g, out, 44, 136, out.length>26?24:26, '500 '+(out.length>26?19:21)+'px '+MONO, '#cfe8d6');
   if (t.confirm){ g.fillStyle='rgba(5,8,10,.94)'; g.fillRect(24,104,1352,716);
@@ -454,10 +653,10 @@ function binderPages(){
       'A second TP-Link address on this floor is somebody\'s own gear.'] } ];
 }
 const pDocs = new Panel(gDocs, 1400, 900, 2.8, 0, 1.72, -2.2);
-pDocs.draw = (g, p) => { header(g, p, 'THE BINDER', 'docs'); if (!S) return; if (endScreen(g,p)) return;
-  const pages = binderPages(), t = term.docs, pg = pages[t.page];
+pDocs.draw = (g, p) => { const fl = isFloors() && S.phase!=='lobby'; header(g, p, 'THE BINDER', fl ? 'docs   |   '+FLOORS[viewLevel()] : 'docs'); if (!S) return; if (endScreen(g,p) || (fl && floorWait(g,p))) return;
+  const pages = fl ? LV[S.level].docs(lvData(S.level, S.seed)) : binderPages(), t = term.docs, pg = pages[t.page] || pages[0];
   g.fillStyle='#f1ead9'; g.fillRect(24,104,1352,632); text(g, pg.title, 56, 160, '700 32px '+SANS, '#2a2118'); g.fillStyle='#b9a98a'; g.fillRect(56,176,1288,2);
-  if (pg.cols){ text(g, pad('Port',10)+pad('Jack',8)+'Location', 56, 212, '700 21px '+MONO, '#6a5a44'); text(g, pad('Port',10)+pad('Jack',8)+'Location', 716, 212, '700 21px '+MONO, '#6a5a44');
+  if (pg.cols){ text(g, pg.colHead || pad('Port',10)+pad('Jack',8)+'Location', 56, 212, '700 21px '+MONO, '#6a5a44'); text(g, pg.colHead || pad('Port',10)+pad('Jack',8)+'Location', 716, 212, '700 21px '+MONO, '#6a5a44');
     lines(g, pg.cols.slice(0,12), 56, 250, 39, '500 22px '+MONO, '#2a2118'); lines(g, pg.cols.slice(12), 716, 250, 39, '500 22px '+MONO, '#2a2118'); }
   else lines(g, pg.body, 56, 222, 32, '500 '+(pg.mono?'21px '+MONO:'24px '+SANS), '#2a2118');
   p.btn(24, 752, 300, 72, 'previous page', () => { t.page = (t.page+pages.length-1)%pages.length; audio.beep(500,.04); redrawAll(); }, {off:false});
@@ -559,15 +758,15 @@ plant(gLobby, -2.85, 1.2);
 /* ---- GFX workstation: an operator's desk mid-shift */
 lightPanel(gWs, 0, .2, 1.2, .5);
 box(gWs, .44,.02,.15, 0,.78,-1.22, 0x1a1d21); box(gWs, .06,.025,.1, .36,.78,-1.22, 0x1a1d21); cyl(gWs, .04,.1, .62,.82,-1.3, 0xf2f2f2);
-const mon2 = grp(gWs, -1.1, .77, -1.4, .5); cyl(mon2, .09,.02, 0,.01,0, 0x111417); cyl(mon2, .015,.18, 0,.1,0, 0x111417); box(mon2, .52,.32,.03, 0,.34,0, 0x0d0f12);
+const mon2 = grp(gWs, -1.2, .77, -1.35, .5); mon2.scale.setScalar(.58); cyl(mon2, .09,.02, 0,.01,0, 0x111417); cyl(mon2, .015,.18, 0,.1,0, 0x111417); box(mon2, .52,.32,.03, 0,.34,0, 0x0d0f12);
 sign(mon2, .48,.28, 0,.34,.017, 0, (c,W,H) => { bg(c,W,H,'#05080a'); T(c,'NO SIGNAL',W/2,H/2-6,60,'#5db7ff',MONO); T(c,'AUDIO DESK 10.10.10.20',W/2,H/2+50,26,'#35505f',MONO,500); });
 [[.95,-1.38],[1.03,-1.3],[1.1,-1.42]].forEach(p => cyl(gWs, .03,.12, p[0],.83,p[1], 0x39d353, { m:{ metalness:.5, roughness:.4 } })); cyl(gWs, .03,.12, 1.2,.8,-1.2, 0x39d353, { rz:Math.PI/2, m:{ metalness:.5, roughness:.4 } });
 const duck = ball(gWs, .05, -.45,.82,-1.25, 0xffd21f); ball(gWs, .033, -.45,.885,-1.23, 0xffd21f); box(gWs, .03,.012,.03, -.45,.88,-1.195, 0xff8a1f);
 use(duck, 'rubber duck', () => { sendFx('duck'); quip(duck, 'explain the problem to the duck.'); });
-chair(gWs, -1.35, .75, .7); plant(gWs, 1.9, 1.85);
+chair(gWs, -1.35, .75, .7); plant(gWs, 1.95, .95);
 sign(gWs, 1.1,.75, -2.27,1.6,-.3, Math.PI/2, (c,W,H) => { bg(c,W,H,'#111827','#ffc857'); T(c,'HAVE YOU TRIED',W/2,110,54,'#fff'); T(c,'TURNING IT',W/2,190,62,'#ffc857'); T(c,'OFF AND ON AGAIN?',W/2,270,54,'#fff'); });
 sign(gWs, 1.5,.95, 2.27,1.55,-.2, -Math.PI/2, (c,W,H) => { bg(c,W,H,'#f7f7f2','#9aa3a8'); c.textAlign='left'; T(c,'6PM RUNDOWN',30,56,40,'#1d4ed8'); [['A1','COLD OPEN','0:30'],['A2','TOP STORY','2:10'],['A3','WEATHER','3:00'],['B1','SPORTS','2:30'],['B2','KICKER: dog on skateboard','0:45']].forEach((r,i) => { T(c,r[0],30,104+i*38,28,'#b3261e',MONO); T(c,r[1],100,104+i*38,26,'#1f2937',SANS,600); T(c,r[2],430,104+i*38,26,'#1f2937',MONO); }); T(c,'lower thirds = GFX-01  !!!',30,H-22,28,'#b3261e'); c.textAlign='center'; });
-box(gWs, 1.6,.04,.3, 0,1.5,2.14, 0x2a2f36); for (let i=0;i<7;i++) box(gWs, .12,.2,.2, -.6+i*.2,1.62,2.14, [0x1f2937,0x7a2e2e,0x1f2937,0x2e5b7a,0x1f2937,0x7a6a2e,0x1f2937][i]); box(gWs, .5,1.0,.5, -1.9,.5,1.9, 0x6b7278);
+box(gWs, 1.4,.04,.3, -.35,1.5,2.14, 0x2a2f36); for (let i=0;i<7;i++) box(gWs, .12,.2,.2, -.92+i*.19,1.62,2.14, [0x1f2937,0x7a2e2e,0x1f2937,0x2e5b7a,0x1f2937,0x7a6a2e,0x1f2937][i]); box(gWs, .5,1.0,.5, -1.9,.5,1.9, 0x6b7278);
 
 /* ---- docs: the engineering office nobody has tidied since the analog days */
 lightPanel(gDocs, 0, .2, 1.2, .5); box(gDocs, 2.4,.012,1.7, 0,.006,.3, 0x5a2e2e);
@@ -585,9 +784,9 @@ sign(gDocs, .5,.64, -1.87,1.7,-2.27, 0, (c,W,H) => { bg(c,W,H,'#f7f7f2','#7a6a2e
 floorTex(gSw, 8, c => { c.fillStyle = '#2a3038'; c.fillRect(0,0,128,128); c.strokeStyle = '#11151a'; c.lineWidth = 6; c.strokeRect(0,0,128,128); c.fillStyle='#3a424c'; for (let i=0;i<4;i++) for (let j=0;j<4;j++) c.fillRect(18+i*26,18+j*26,8,8); });
 box(gSw, 1.0,.03,.4, 0,2.68,.6, 0xdfeaff, 0xbfd4ff);
 rack(gSw, -1.9, -1.85, 0); rack(gSw, 1.9, -1.85, 0); rack(gSw, -1.9, .15, Math.PI/2); rack(gSw, 1.9, .15, -Math.PI/2);
-box(gSw, 4.4,.04,.32, 0,2.4,-1.75, 0x30363c); [[0x2563eb,-.1],[0xfacc15,-.03],[0xdc2626,.04],[0x22c55e,.11]].forEach(k => box(gSw, 4.3,.025,.03, 0,2.435,-1.75+k[1], k[0]));
-[[-1.9,0x2563eb],[-1.8,0xfacc15],[1.85,0xdc2626],[1.95,0x22c55e]].forEach(k => cyl(gSw, .012,.42, k[0],2.2,-1.72, k[1]));
-box(gSw, .3,.04,2.2, -1.9,2.4,-.5, 0x30363c); box(gSw, .3,.04,2.2, 1.9,2.4,-.5, 0x30363c);
+box(gSw, 4.4,.03,.32, 0,2.655,-1.75, 0x30363c); [[0x2563eb,-.1],[0xfacc15,-.03],[0xdc2626,.04],[0x22c55e,.11]].forEach(k => box(gSw, 4.3,.025,.03, 0,2.682,-1.75+k[1], k[0]));
+[[-1.9,0x2563eb],[-1.8,0xfacc15],[1.85,0xdc2626],[1.95,0x22c55e]].forEach(k => cyl(gSw, .012,.66, k[0],2.33,-1.72, k[1]));
+box(gSw, .3,.03,2.2, -1.9,2.655,-.5, 0x30363c); box(gSw, .3,.03,2.2, 1.9,2.655,-.5, 0x30363c);
 const ac = grp(gSw, 0, 0, 2.1, Math.PI); box(ac, 1.3,1.9,.4, 0,.95,0, 0xc9ced2); for (let k=0;k<7;k++) box(ac, 1.1,.03,.02, 0,1.2+k*.08,.205, 0x6b7278); box(ac, .2,.1,.02, .4,.6,.205, 0x0b0f14, 0x1c7a2c);
 sign(ac, 1.0,.34, 0,.95,.205, 0, (c,W,H) => { bg(c,W,H,'#ffe95c','#1d2733'); T(c,'THE A/C IS FOR THE SERVERS.',W/2,70,34,'#1d2733'); T(c,'NOT YOUR LUNCH.',W/2,130,46,'#b3261e'); });
 const cart = grp(gSw, 1.25, 0, 1.25, -.4); box(cart, .6,.04,.45, 0,.9,0, 0x4a4f55); box(cart, .6,.04,.45, 0,.3,0, 0x4a4f55); [[-.27,-.2],[.27,-.2],[-.27,.2],[.27,.2]].forEach(l => cyl(cart, .015,.9, l[0],.45,l[1], 0x6b7278)); box(cart, .4,.28,.03, 0,1.08,-.12, 0x0d0f12, 0x0a2a1a); box(cart, .36,.02,.12, 0,.93,.1, 0x1a1d21);
@@ -806,6 +1005,59 @@ const atmos = { step(dt, t){
       if (k===0){ burst = 14; } if (k===1){ sfx.thump({ x:3.3, y:1, z:1.7 }, .45); sway = Math.max(sway, .12); } if (k===2) sfx.groan({ x:-1+Math.random()*2, y:2.9, z:-3.3 });
       if (k===3 && radio.on) sfx.crackle(radio.pos); if (k===4 && performance.now() > microUntil){ microUntil = performance.now()+1600; sfx.tone(sfx.at({ x:2.7, y:1.1, z:-1.75 }), 118, 118, 1.5, .03, 'sawtooth'); } } } };
 
+/* ------------------------------------------------------------------ the doors, and what is behind them
+   Every work room has one steel door in its back wall. It is locked until the floor is fixed. Going through it
+   does not load a new room: it is the same room, one floor further down, wearing worse clothes. */
+const doors = {};
+function workDoor(room, key, x){ const d = grp(room, x, 0, 2.25, Math.PI); box(d, 1.06,2.12,.05, 0,1.06,0, 0x20252a); const hole = new THREE.Mesh(new THREE.PlaneGeometry(.9,2.0), new THREE.MeshBasicMaterial({ color:0x000000 })); hole.position.set(0,1.0,.03); d.add(hole);
+  // three steps going down, only visible once it is open
+  const inside = grp(d, 0,0,.034); const st = new THREE.Mesh(new THREE.PlaneGeometry(.88,1.98), new THREE.MeshBasicMaterial({ map:grimeTex(256,512,(c,W,H) => { const gr = c.createRadialGradient(W/2,H*.35,10,W/2,H*.4,H*.6); gr.addColorStop(0,'#7a2414'); gr.addColorStop(.5,'#2a0c08'); gr.addColorStop(1,'#000'); c.fillStyle = gr; c.fillRect(0,0,W,H); for (let i=0;i<7;i++){ const y = H*(.98-i*.075), w = W*(.96-i*.09); c.fillStyle = 'rgba('+(70-i*9)+','+(40-i*5)+','+(34-i*4)+',1)'; c.fillRect((W-w)/2, y-H*.03, w, H*.03); c.fillStyle = 'rgba(0,0,0,.8)'; c.fillRect((W-w)/2, y, w, H*.045); } }), toneMapped:false })); st.position.y = 1.0; inside.add(st);
+  const piv = grp(d, -.45, 0, .05), slab = box(piv, .9,2.0,.05, .45,1.0,.02, 0x565d63), bar = box(piv, .7,.06,.05, .45,1.02,.07, 0x9aa3a8), led = box(d, .12,.06,.04, .62,1.35,.03, 0x101010, 0xff2a1a);
+  const plate = sign(piv, .56,.3, .45,1.5,.05, 0, (c,W,H) => { bg(c,W,H,'#c9c3ae','#2a2118'); const f = isFloors() ? viewLevel() : 0; T(c, f>1 ? 'NO STAIRS' : 'STAIRS DOWN',W/2,H*.34,50,'#2a2118'); T(c, f>1 ? 'BOTTOM FLOOR' : FLOORS[f+1], W/2, H*.62, 50, '#8a1c14'); T(c, f>1 ? 'there is nothing below this' : 'opens when the network works', W/2, H*.86, 26,'#2a2118',SANS,500); });
+  const glow = new THREE.PointLight(0xff5a2a, 0, 4.5); glow.position.set(0,1.2,.6); d.add(glow);
+  const o = doors[key] = { piv, led, glow, plate, room, pos:new THREE.Vector3(), open:0 }; d.localToWorld(o.pos.set(0,1.2,0));
+  const go = () => { if (doorOpen()) passDoor(); else { sfx.thump(o.pos, .5); quip(slab, isFloors() ? (S.level>1 ? 'welded shut.' : 'locked. fix the network first.') : 'locked. it does not lead anywhere today.'); quip(bar, 'locked.'); } };
+  use(slab, () => doorOpen() ? 'go down' : 'locked', go); use(bar, () => doorOpen() ? 'go down' : 'locked', go); use(st, 'go down', go); }
+const doorOpen = () => !!(S && S.phase==='live' && S.door && !iAmThrough());
+let passing = false;
+function passDoor(){ if (passing || !doorOpen()) return; passing = true; [0,320,640,960].forEach((t,i) => setTimeout(() => sfx.thump({ x:rig.position.x, y:.1, z:rig.position.z }, .3-.04*i), t)); fade(1); setTimeout(() => { act({ a:'through' }); passing = false; }, 700); }
+// a black ball around your head: the only fade that works in a headset
+const veil = new THREE.Mesh(new THREE.SphereGeometry(.3,16,12), new THREE.MeshBasicMaterial({ color:0x000000, side:THREE.BackSide, transparent:true, opacity:0, depthTest:false, depthWrite:false, fog:false })); veil.renderOrder = 50; veil.visible = false; camera.add(veil); let veilTo = 0;
+function fade(to){ veilTo = to; if (to) setTimeout(() => { if (veilTo) veilTo = 0; }, 2500); }
+
+for (const o of [gWs, gDocs, gSw]) o.userData.base = { light:o.userData.light.color.getHex(), wall:o.userData.wall.color.getHex() };
+workDoor(gWs, 'ws', 1.12); workDoor(gDocs, 'docs', .2); workDoor(gSw, 'sw', -1.35);
+
+// what each floor adds. lower is wetter, then lower is wrong.
+const LOOK = [ null, { light:0xa8d89a, wall:0x2a3a30, power:20 }, { light:0xff5a3c, wall:0x3a1a16, power:20 } ];
+const HANDWRITING = '"Marker Felt","Comic Sans MS","Segoe Print",cursive', extra = [[],[],[]];
+function puddle(g, x,z, r, col=0x0c1614){ const m = new THREE.Mesh(new THREE.CircleGeometry(r,20), M(col, { roughness:.08, metalness:.5, transparent:true, opacity:.85 })); m.rotation.x = -Math.PI/2; m.position.set(x,.012,z); m.scale.y = .65; g.add(m); }
+function scrawlOn(g, w,h, x,y,z, ry, ls, col='#8a1c14'){ const s = sign(g, w,h, x,y,z, ry, (c,W,H) => { c.clearRect(0,0,W,H); ls.forEach((l,i) => { let z = Math.min(110, H/ls.length*.78); c.font = '700 '+z+'px '+HANDWRITING; z *= Math.min(1, (W-24)/c.measureText(l).width); T(c, l, W/2, H*(i+.72)/ls.length, z, col, HANDWRITING, 700); }); }); s.mesh.material.transparent = true; s.mesh.material.color.set(0xb0b0a8); return s; }
+const NOTES = { ws:[['the lights are on','because it likes to watch'],['IT WAS NEVER DNS']], docs:[['who keeps moving the binder'],['PAGE 6 IS NOT','FOR US']], sw:[['do not count the racks'],['IT ANSWERS','WHEN YOU PING IT']] };
+[['ws',gWs],['docs',gDocs],['sw',gSw]].forEach(([k,g]) => {
+  const a = grp(g,0,0,0), b = grp(g,0,0,0); extra[1].push(a); extra[2].push(b);
+  // A: pipes, drips, tape, a wall that has been wet for years
+  [[-.9,.07],[-.55,.05],[1.3,.09]].forEach(p => cyl(a, p[1],1.9, p[0],2.52,1.35, 0x5a4030, { rx:Math.PI/2, m:{ metalness:.4, roughness:.6 } })); [.45,1.2,1.9].forEach(z => cyl(a, .11,.08, 1.3,2.52,z, 0x7a5a3a, { rx:Math.PI/2 }));
+  puddle(a, .7,.95, .6); puddle(a, -.8,.3, .35); const cn = cyl(a, .13,.42, .25,.21,1.15, 0xf2c21a, { rt:.02 }); cn.castShadow = false;
+  if (k==='sw') scrawlOn(a, 1.5,.5, 2.27,1.5,1.4, -Math.PI/2, NOTES[k][0], '#9fb89a'); else scrawlOn(a, 1.7,.42, k==='docs'?-1.4:-.55, 2.1, 2.27, Math.PI, NOTES[k][0], '#9fb89a');
+  // B: cables that grew, tally marks, writing nobody admits to
+  for (let i=0;i<9;i++){ const x = -2.2+rnd()*4.4, l = .4+rnd()*1.2; cyl(b, .008+rnd()*.012, l, x, 2.7-l/2, .75+rnd()*1.3, [0x101010,0x2a0d0a,0x1a1a22][i%3], { rz:(rnd()-.5)*.25 }); }
+  for (let i=0;i<7;i++){ const c = new THREE.Mesh(new THREE.TorusGeometry(.2+rnd()*.4,.014,6,18, 2+rnd()*3), M(0x140a0a)); c.rotation.x = -Math.PI/2; c.rotation.z = rnd()*6; c.position.set(-1.8+rnd()*3.6,.02,-.6+rnd()*2.4); b.add(c); }
+  puddle(b, .4,.9, .7, 0x1a0505); if (k==='sw') scrawlOn(b, 1.5,.8, 2.27,1.45,1.4, -Math.PI/2, NOTES[k][1], '#d8352a'); else scrawlOn(b, k==='ws'?1.9:1.6,k==='ws'?.45:.8, k==='docs'?-1.4:-.5, k==='ws'?2.12:1.75, 2.27, Math.PI, NOTES[k][1], '#d8352a');
+  sign(b, .5,.5, k==='sw'?-2.27:2.27, 2.25, k==='sw'?-.95:.85, k==='sw'?Math.PI/2:-Math.PI/2, (c,W,H) => { bg(c,W,H,'#f4f1e8','#1d2733'); c.strokeStyle = '#1d2733'; c.lineCap = 'round'; const h = (a,l,w) => { c.lineWidth = w; c.beginPath(); c.moveTo(W/2,H/2); c.lineTo(W/2+Math.sin(a)*l,H/2-Math.cos(a)*l); c.stroke(); }; h(3.12*Math.PI/6,110,18); h(7*Math.PI/30,170,11); });
+  const beacon = cyl(b, .07,.1, 1.9,2.62,1.6, 0x7a0a0a, { m:{ emissive:0xff2010, emissiveIntensity:1.5 } }); beacon.userData.beacon = true; });
+let floorNow = -1, floorT = 0, dripT = 3;
+function setFloor(f){ floorNow = f; [gWs,gDocs,gSw].forEach(g => { const u = g.userData, L = LOOK[f]; u.light.color.setHex(L ? L.light : u.base.light); u.wall.color.setHex(L ? L.wall : u.base.wall); u.power = L ? L.power : 15; u.light.intensity = u.power; });
+  extra.forEach((l,i) => l.forEach(g => g.visible = i===f)); for (const k in doors) doors[k].plate.redraw(); }
+function stepFloor(dt, t){
+  veil.material.opacity += (veilTo - veil.material.opacity) * Math.min(1, dt*7); veil.visible = veil.material.opacity > .01;
+  const d = station && doors[station]; if (!d) return; const o = doorOpen();
+  d.open += ((o?1:0) - d.open)*Math.min(1, dt*2.2); d.piv.rotation.y = -1.75*d.open; d.glow.intensity = d.open*(5 + Math.sin(t*3)*.8); d.led.material.color.setHex(0x101010); d.led.material.emissive.setHex(o ? 0x1cff5a : 0xff2a1a);
+  if (o){ camera.getWorldPosition(_o); if (Math.hypot(_o.x-d.pos.x, _o.z-d.pos.z) < .62) passDoor(); }
+  const u = d.room.userData; if (floorNow===1) u.light.intensity = u.power*(Math.random()<.015 ? .25 : .94+Math.random()*.06); if (floorNow===2) u.light.intensity = u.power*(.72 + .28*Math.sin(t*1.9));
+  if (floorNow>0 && (dripT -= dt) <= 0){ dripT = 1.6+Math.random()*4; const r = Math.random(), at = { x:d.pos.x-2+Math.random()*4, y:.2, z:Math.random()*2 }; if (floorNow===1 || r<.6) sfx.tone(sfx.at(at), 900+Math.random()*700, 380, .07, .1); else if (r<.8) sfx.groan(at); else sfx.thump({ x:at.x, y:2.8, z:at.z }, .3); } }
+setFloor(0);
+
 /* ------------------------------------------------------------------ moving the player */
 let station = null, yaw = 0, pitch = 0;
 function goStation(role){ station = role; const h = HOME[role||'lobby']; rig.position.set(h.x + (role ? 0 : (Math.random()-.5)*2.4), rig.position.y, h.z + (role ? 0 : -.6 + Math.random()*1.2)); rig.rotation.y = 0; yaw = 0; pitch = 0;
@@ -911,7 +1163,7 @@ renderer.setAnimationLoop(() => {
         if (o.hand==='right'){ if (Math.abs(ax)<.3) snapArmed = true; else if (snapArmed && Math.abs(ax)>.7){ snapArmed=false; camera.getWorldPosition(_o); const a = -Math.sign(ax)*Math.PI/6; rig.position.sub(_o); rig.position.applyAxisAngle(THREE.Object3D.DEFAULT_UP, a); rig.position.add(_o); rig.position.y = lift + hOff; rig.rotation.y += a; } } } });
     dot.visible = !!any; if (any) dot.position.copy(any.point); showTip(hits.find(x => x && x.prop));
   }
-  setHover(hits);
+  setHover(hits); stepFloor(dt, clock.elapsedTime);
   fridgeDoor.rotation.y += ((fxState.fridge ? -1.9 : 0) - fridgeDoor.rotation.y) * Math.min(1, dt*6); mwWin.material.emissiveIntensity = performance.now() < microUntil ? 1.4 : 0;
   if (station==='sw' && (blinkT += dt) > .12){ blinkT = 0; for (let i=0;i<5;i++){ const l = leds[Math.floor(Math.random()*leds.length)]; l.material.emissiveIntensity = l.material.emissiveIntensity > .5 ? .12 : 1; } }
   radio.listen(); if (!station){ toy.step(dt, xr); atmos.step(dt, clock.elapsedTime); }
@@ -950,7 +1202,7 @@ $('micBtn').onclick = () => voice.toggle();
 $('copyLink').onclick = () => { const u = location.origin+location.pathname+'?room='+S.code; (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => $('copyLink').textContent='Copied', () => $('hudHint').textContent = u); };
 redrawAll();
 window.__game = { get S(){ return S; }, get SC(){ return SC; }, act, goStation, term, redrawAll, panels:{ lobby, pWs, pSw, pDocs }, remaining, macWin, macCisco,
-  fx:sendFx, fxState, props, radio, toy, sfx, renderer, toggleMenu, setHeight, get hOff(){ return hOff; }, look(y, pt, x, z){ yaw = y; pitch = pt||0; if (x!==undefined){ const h = HOME[station||'lobby']; rig.position.x = h.x+x; rig.position.z = h.z+z; } }, get station(){ return station; },
+  LV, FLOORS, FT, doors, viewLevel, setFloor, get LD(){ return S && isFloors() ? lvData(S.level, S.seed) : null; }, passDoor, fx:sendFx, fxState, props, radio, toy, sfx, renderer, toggleMenu, setHeight, get hOff(){ return hOff; }, look(y, pt, x, z){ yaw = y; pitch = pt||0; if (x!==undefined){ const h = HOME[station||'lobby']; rig.position.x = h.x+x; rig.position.z = h.z+z; } }, get station(){ return station; },
   xy(p, i){ const b = p.buttons[i], v = new THREE.Vector3(((b.x+b.w/2)/p.W-.5)*p.mesh.geometry.parameters.width, (.5-(b.y+b.h/2)/p.H)*p.mesh.geometry.parameters.height, 0); p.mesh.localToWorld(v); v.project(camera); return [(v.x+1)/2*innerWidth, (1-v.y)/2*innerHeight]; } };
 </script>
 </body>

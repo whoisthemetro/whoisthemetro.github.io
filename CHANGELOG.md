@@ -4,6 +4,26 @@ what changed in the room, newest first. every push to main goes
 straight to whoisthemetro.com, so each line here shipped the day
 it says it did.
 
+## 2026-12-28 — /dead-air/ goes down: three floors, three new problems
+
+Played by real people and liked, so it is now a shift with three floors. Every
+work room has a locked steel door in the back wall. Fix the floor and all three
+unlock, the clock stops, and everybody walks down to the same room one floor
+deeper, in worse shape. Floor 1: a PC moved to a jack that is still in somebody
+else's VLAN. Sub-basement A: a network loop, plus the port BPDU guard killed on
+the way. Sub-basement B: an MTU black hole you have to measure, with a dead
+clock hiding behind it. Each is a `LV[]` entry that builds its network from the
+seed, so it is different every time and nothing extra goes over the wire.
+
+Running out of time offers the same floor again. Anybody in the break room can
+take over a job that opens up mid-shift, and coming back under the same name
+gives you your old job. The original rogue-router round is still there: press
+the Shift button on the break room board. Test mode can start on any floor.
+
+Checked with four tabs on a flat screen, start to win, including a drop-out, a
+rejoin, a takeover and a retry, and 3,000 random networks per floor. Not
+checked in a headset.
+
 ## 2026-12-28 — /dead-air/: a three-player IT escape room
 
 A first playable build at `/dead-air/`: three engineers, fifteen minutes to
